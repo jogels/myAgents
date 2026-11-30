@@ -180,7 +180,7 @@ export const MEETING_CHAIRS: { position: Vec3; rotation: number }[] = [
 export const EMPLOYEES: EmployeeConfig[] = [
   {
     id: "assistant",
-    name: "Maya",
+    name: "Hidayati",
     role: "Owner Assistant",
     division: "Executive",
     icon: "👑",

@@ -331,7 +331,7 @@ export function createAssistantSignTexture(): THREE.CanvasTexture {
 
   ctx.fillStyle = "#fbbf24";
   ctx.font = "600 20px system-ui, sans-serif";
-  ctx.fillText("MAYA · EXECUTIVE HUB", 256, 96);
+  ctx.fillText("HIDAYATI · EXECUTIVE HUB", 256, 96);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

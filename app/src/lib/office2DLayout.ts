@@ -32,8 +32,8 @@ export const ROOM_2D_ZONES: Room2DZone[] = [
   },
   {
     id: "assistant",
-    labelId: "Meja Owner Assistant · Maya",
-    labelEn: "Owner Assistant · Maya",
+    labelId: "Meja Owner Assistant · Hidayati",
+    labelEn: "Owner Assistant · Hidayati",
     accent: "#f59e0b",
     polygon: "41% 24%, 51% 14%, 60% 24%, 51% 37%",
     badgePos: { x: 51.0, y: 13.5 },

@@ -1,7 +1,19 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { ProjectsDropdown } from "@/components/office/ProjectsDropdown";
+import type { AllIntegrationsStatus } from "@/lib/integrations/status";
+import type { ProviderStatusInfo } from "@/lib/llm/types";
+import type {
+  MayaMemory,
+  MayaPlan,
+  MayaReminder,
+  MayaTask,
+  TaskStatus,
+} from "@/lib/store/mayaStore";
+import type { ProjectItem } from "@/lib/store/projectStore";
 import {
+  BriefingMetric,
   CAMERA_PRESETS,
   CameraPresetId,
   EMPLOYEES,
@@ -18,9 +30,14 @@ export type ChatMessage = {
   sender: "owner" | "agent";
   text: string;
   time: string;
+  provider?: string;
+  model?: string;
+  toolEvents?: string[];
   proposal?: {
+    id?: string;
     actionText: string;
     status: ProposalStatus;
+    resultSummary?: string;
   };
 };
 
@@ -33,6 +50,14 @@ type TopBarProps = {
   selectedEmployeeId: EmployeeId;
   employeeStates: Record<EmployeeId, EmployeeLiveState>;
   chatHistory: Record<EmployeeId, ChatMessage[]>;
+  thinkingAgentId?: EmployeeId | null;
+  mayaPlans?: MayaPlan[];
+  mayaTasks?: MayaTask[];
+  mayaReminders?: MayaReminder[];
+  mayaMemories?: MayaMemory[];
+  projects?: ProjectItem[];
+  llmProviders?: ProviderStatusInfo[];
+  integrations?: AllIntegrationsStatus | null;
   autoRoutine: boolean;
   cameraPreset: CameraPresetId;
   language: "id" | "en";
@@ -44,6 +69,9 @@ type TopBarProps = {
     decision: "executed" | "done",
     messageId?: string,
   ) => void;
+  onToggleMayaTask?: (taskId: string, nextStatus: TaskStatus) => void;
+  onProjectsChange?: (projects: ProjectItem[]) => void;
+  onIntegrationsUpdated?: (next: AllIntegrationsStatus) => void;
   onToggleAuto: () => void;
   onSelectCamera: (preset: CameraPresetId) => void;
   onGreet: () => void;
@@ -54,6 +82,14 @@ export function OfficeTopBar({
   selectedEmployeeId,
   employeeStates,
   chatHistory,
+  thinkingAgentId = null,
+  mayaPlans = [],
+  mayaTasks = [],
+  mayaReminders = [],
+  mayaMemories = [],
+  projects = [],
+  llmProviders = [],
+  integrations = null,
   autoRoutine,
   cameraPreset,
   language,
@@ -61,6 +97,9 @@ export function OfficeTopBar({
   onCallUpdate,
   onSendMessage,
   onProposalDecision,
+  onToggleMayaTask,
+  onProjectsChange,
+  onIntegrationsUpdated,
   onToggleAuto,
   onSelectCamera,
   onGreet,
@@ -68,10 +107,89 @@ export function OfficeTopBar({
 }: TopBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  const [mayaTab, setMayaTab] = useState<"chat" | "board" | "connections">("chat");
+  const [connBusy, setConnBusy] = useState<string | null>(null);
+  const [connNotice, setConnNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [calendarPreview, setCalendarPreview] = useState<
+    Array<{ id: string; summary: string; start: string }>
+  >([]);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const emp = EMPLOYEE_MAP[selectedEmployeeId] ?? EMPLOYEES[0];
+  const isMayaSelected = selectedEmployeeId === "assistant";
+  const isSelectedThinking = thinkingAgentId === selectedEmployeeId;
+  const activeProviders = llmProviders.filter((p) => p.configured);
+  const openMayaTaskCount = mayaTasks.filter((t) => t.status !== "done").length;
+  const scheduledReminders = mayaReminders.filter((r) => r.status === "scheduled");
+  const connectedPlatformCount = integrations
+    ? Number(integrations.googleCalendar.connected) +
+      Number(integrations.telegram.configured) +
+      Number(integrations.whatsapp.configured) +
+      Number(integrations.browserAutomation?.available) +
+      Number(integrations.webhook.configured)
+    : 0;
+
+  const runIntegrationAction = async (
+    action:
+      | "detect_telegram"
+      | "test_telegram"
+      | "test_whatsapp"
+      | "test_webhook"
+      | "disconnect_google"
+      | "list_calendar"
+      | "open_login_browser",
+    url?: string,
+  ) => {
+    setConnBusy(url ? `${action}:${url}` : action);
+    setConnNotice(null);
+    try {
+      const res = await fetch("/api/integrations/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, url }),
+      });
+      const data = await res.json();
+      if (data?.integrations) {
+        onIntegrationsUpdated?.(data.integrations as AllIntegrationsStatus);
+      }
+      if (action === "list_calendar" && data?.ok && Array.isArray(data.events)) {
+        setCalendarPreview(data.events);
+        setConnNotice({
+          ok: true,
+          text: `Berhasil memuat ${data.events.length} jadwal dari Google Calendar.`,
+        });
+      } else if (data?.ok) {
+        setConnNotice({
+          ok: true,
+          text:
+            action === "open_login_browser"
+              ? data.message || "Browser login berhasil dibuka!"
+              : action === "detect_telegram"
+                ? `Chat ID Telegram terdeteksi: ${data.chatId}`
+                : action === "test_telegram"
+                  ? "Pesan tes berhasil terkirim ke Telegram kamu!"
+                  : action === "test_whatsapp"
+                    ? `Pesan tes WhatsApp terkirim ke ${data.to}`
+                    : action === "test_webhook"
+                      ? data.detail || "Webhook test berhasil!"
+                      : "Koneksi Google Calendar diputus.",
+        });
+      } else {
+        setConnNotice({
+          ok: false,
+          text: data?.error || "Gagal menjalankan aksi koneksi.",
+        });
+      }
+    } catch (err) {
+      setConnNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : "Network error",
+      });
+    } finally {
+      setConnBusy(null);
+    }
+  };
   const activeLive = employeeStates?.[selectedEmployeeId] ?? {
     station: "desk" as StationId,
     moving: false,
@@ -117,6 +235,8 @@ export function OfficeTopBar({
     e.preventDefault();
     const trimmed = draft.trim();
     if (!trimmed) return;
+    if (isSelectedThinking) return;
+    if (isMayaSelected && mayaTab !== "chat") setMayaTab("chat");
     onSendMessage(selectedEmployeeId, trimmed);
     setDraft("");
   };
@@ -216,8 +336,24 @@ export function OfficeTopBar({
           )}
         </div>
 
-        {/* RIGHT: Language + Compact Team & Room Chat Dropdown Button */}
-        <div className="relative flex items-center gap-2" ref={dropdownRef}>
+        {/* RIGHT: Projects Hub (+ icon) + Language + Team & Room Chat Dropdown Button */}
+        <div className="flex items-center gap-2">
+          <ProjectsDropdown
+            projects={projects}
+            language={language}
+            onProjectsChange={(next) => onProjectsChange?.(next)}
+            onDiscussWithHidayati={(proj) => {
+              onSelectEmployee("assistant");
+              setMayaTab("chat");
+              setMenuOpen(true);
+              onSendMessage(
+                "assistant",
+                `Hidayati, tolong review project "${proj.name}" (${proj.description || "tanpa deskripsi"}) dan susun langkah prioritas serta delegasi tim jika perlu.`,
+              );
+            }}
+          />
+
+          <div className="relative flex items-center gap-2" ref={dropdownRef}>
           <button
             onClick={onToggleLanguage}
             title="Switch language ID / EN"
@@ -369,92 +505,593 @@ export function OfficeTopBar({
                   </div>
                 </div>
 
-                {/* Chat Messages + Specialist Proposals (Owner decides: Lakukan / Selesai) */}
-                <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
-                  {messages.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className={`flex flex-col ${
-                        msg.sender === "owner" ? "items-end" : "items-start"
-                      }`}
-                    >
-                      <div
-                        className={`max-w-[90%] rounded-2xl px-3 py-2.5 text-xs leading-relaxed ${
-                          msg.sender === "owner"
-                            ? "rounded-br-sm bg-emerald-500 font-medium text-slate-950"
-                            : "rounded-bl-sm border border-white/10 bg-white/[0.06] text-slate-100"
+                {/* Maya Live LLM Status + Plans/Tasks Switcher (only shown for Maya) */}
+                {isMayaSelected && (
+                  <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#0b111e] px-3.5 py-1.5 text-[10px]">
+                    <div className="flex min-w-0 items-center gap-1.5 truncate">
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          activeProviders.length > 0 ? "bg-emerald-400" : "bg-amber-400"
                         }`}
-                      >
-                        <p>{msg.text}</p>
-
-                        {/* Specialist Action Proposal Box inside Room Chat */}
-                        {msg.proposal && (
-                          <div className="mt-2.5 rounded-xl border border-white/12 bg-slate-950/70 p-2.5">
-                            <div className="text-[9.5px] font-bold uppercase tracking-wider text-amber-300">
-                              {language === "id"
-                                ? "Pengajuan Aksi · Menunggu Kendali Owner"
-                                : "Action Proposal · Owner Approval"}
-                            </div>
-                            <p className="mt-1 text-[11px] leading-snug text-slate-200">
-                              {msg.proposal.actionText}
-                            </p>
-
-                            {msg.proposal.status === "pending" ? (
-                              <div className="mt-2.5 flex items-center gap-2">
-                                <button
-                                  onClick={() =>
-                                    onProposalDecision(
-                                      selectedEmployeeId,
-                                      "executed",
-                                      msg.id,
-                                    )
-                                  }
-                                  className="flex-1 cursor-pointer rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 transition hover:bg-emerald-400"
-                                >
-                                  ✅ {language === "id" ? "Lakukan" : "Execute"}
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    onProposalDecision(
-                                      selectedEmployeeId,
-                                      "done",
-                                      msg.id,
-                                    )
-                                  }
-                                  className="flex-1 cursor-pointer rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-white/20"
-                                >
-                                  ✔ {language === "id" ? "Selesai" : "Done"}
-                                </button>
-                              </div>
-                            ) : msg.proposal.status === "executed" ? (
-                              <div className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
-                                <span>✓</span>
-                                <span>
-                                  {language === "id"
-                                    ? "Disetujui Owner · Sedang Dilakukan"
-                                    : "Approved by Owner · Executing"}
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-slate-700/60 px-2 py-1 text-[10px] font-semibold text-slate-300">
-                                <span>✔</span>
-                                <span>
-                                  {language === "id"
-                                    ? "Ditandai Selesai oleh Owner"
-                                    : "Marked Done by Owner"}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      <span className="mt-0.5 px-1 text-[9px] text-slate-500">
-                        {msg.sender === "owner" ? "Owner" : emp.name} · {msg.time}
+                      />
+                      <span className="truncate text-slate-300">
+                        {activeProviders.length > 0
+                          ? `AI Free Router: ${activeProviders.map((p) => p.label).join(" → ")}`
+                          : language === "id"
+                            ? "Belum ada API key di app/.env.local"
+                            : "No API key in app/.env.local"}
                       </span>
                     </div>
-                  ))}
-                  <div ref={chatEndRef} />
-                </div>
+                    <div className="flex shrink-0 items-center gap-1 rounded-lg bg-white/5 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setMayaTab("chat")}
+                        className={`cursor-pointer rounded-md px-2 py-0.5 font-semibold transition ${
+                          mayaTab === "chat"
+                            ? "bg-emerald-500/25 text-emerald-200"
+                            : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        💬 Chat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMayaTab("board")}
+                        className={`cursor-pointer rounded-md px-2 py-0.5 font-semibold transition ${
+                          mayaTab === "board"
+                            ? "bg-amber-400/25 text-amber-200"
+                            : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        📝 {language === "id" ? "Task" : "Tasks"} ({openMayaTaskCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMayaTab("connections")}
+                        className={`cursor-pointer rounded-md px-2 py-0.5 font-semibold transition ${
+                          mayaTab === "connections"
+                            ? "bg-sky-500/25 text-sky-200"
+                            : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        🔌 {language === "id" ? "Koneksi" : "Apps"} ({connectedPlatformCount})
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Chat Messages OR Hidayati Plans/Tasks OR Connected Platforms */}
+                {isMayaSelected && mayaTab === "connections" ? (
+                  <div className="flex-1 space-y-2.5 overflow-y-auto p-3 text-xs">
+                    {connNotice && (
+                      <div
+                        className={`rounded-xl border px-3 py-2 text-[11px] ${
+                          connNotice.ok
+                            ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
+                            : "border-rose-400/35 bg-rose-500/15 text-rose-200"
+                        }`}
+                      >
+                        {connNotice.text}
+                      </div>
+                    )}
+
+                    {/* 1. Google Calendar */}
+                    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-white">
+                          📅 Google Calendar
+                        </div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                            integrations?.googleCalendar.connected
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-slate-700/70 text-slate-300"
+                          }`}
+                        >
+                          {integrations?.googleCalendar.connected
+                            ? `Terhubung${integrations.googleCalendar.email ? ` (${integrations.googleCalendar.email})` : ""}`
+                            : "Belum Terhubung"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10.5px] text-slate-400">
+                        {integrations?.googleCalendar.connected
+                          ? "Hidayati bisa membaca jadwal & membuat event Google Calendar langsung saat kamu klik Lakukan."
+                          : "Isi GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET di app/.env.local (Redirect URI: http://localhost:3000/api/integrations/google/callback), lalu klik Hubungkan."}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {integrations?.googleCalendar.connected ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={connBusy !== null}
+                              onClick={() => runIntegrationAction("list_calendar")}
+                              className="cursor-pointer rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
+                            >
+                              {connBusy === "list_calendar"
+                                ? "Memuat..."
+                                : "🔍 Cek Jadwal 7 Hari"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={connBusy !== null}
+                              onClick={() => runIntegrationAction("disconnect_google")}
+                              className="cursor-pointer rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[10.5px] text-slate-300 hover:bg-white/10"
+                            >
+                              Putuskan
+                            </button>
+                          </>
+                        ) : (
+                          <a
+                            href="/api/integrations/google/auth"
+                            className={`inline-flex items-center rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition ${
+                              integrations?.googleCalendar.oauthConfigured
+                                ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                                : "pointer-events-none bg-white/10 text-slate-500"
+                            }`}
+                          >
+                            🔗 Hubungkan Google Calendar
+                          </a>
+                        )}
+                      </div>
+                      {calendarPreview.length > 0 && (
+                        <div className="mt-2 space-y-1 rounded-lg bg-slate-950/60 p-2 text-[10px]">
+                          {calendarPreview.map((ev) => (
+                            <div key={ev.id} className="truncate text-slate-200">
+                              • <span className="font-semibold">{ev.summary}</span>{" "}
+                              <span className="text-slate-400">({ev.start})</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Telegram Bot */}
+                    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-white">✈️ Telegram Bot</div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                            integrations?.telegram.configured
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : integrations?.telegram.hasBotToken
+                                ? "bg-amber-400/20 text-amber-200"
+                                : "bg-slate-700/70 text-slate-300"
+                          }`}
+                        >
+                          {integrations?.telegram.configured
+                            ? `Aktif (ID: ${integrations.telegram.chatId})`
+                            : integrations?.telegram.hasBotToken
+                              ? "Perlu Deteksi Chat ID"
+                              : "Belum Terpasang"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10.5px] text-slate-400">
+                        100% gratis! Buat bot di @BotFather, isi TELEGRAM_BOT_TOKEN di app/.env.local, kirim /start ke bot kamu, lalu klik Deteksi Chat ID.
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={connBusy !== null || !integrations?.telegram.hasBotToken}
+                          onClick={() => runIntegrationAction("detect_telegram")}
+                          className="cursor-pointer rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {connBusy === "detect_telegram"
+                            ? "Mendeteksi..."
+                            : "🔎 Deteksi Chat ID"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={connBusy !== null || !integrations?.telegram.configured}
+                          onClick={() => runIntegrationAction("test_telegram")}
+                          className="cursor-pointer rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {connBusy === "test_telegram" ? "Mengirim..." : "📨 Tes Kirim"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 3. WhatsApp */}
+                    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-white">💬 WhatsApp</div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                            integrations?.whatsapp.configured
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-slate-700/70 text-slate-300"
+                          }`}
+                        >
+                          {integrations?.whatsapp.configured
+                            ? `Aktif (${integrations.whatsapp.mode})`
+                            : "Belum Terpasang"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10.5px] text-slate-400">
+                        Mendukung Fonnte (FONNTE_TOKEN), Meta Cloud API, atau WAHA Gateway + WHATSAPP_DEFAULT_TO di app/.env.local.
+                      </p>
+                      <div className="mt-2">
+                        <button
+                          type="button"
+                          disabled={connBusy !== null || !integrations?.whatsapp.configured}
+                          onClick={() => runIntegrationAction("test_whatsapp")}
+                          className="cursor-pointer rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {connBusy === "test_whatsapp" ? "Mengirim..." : "📨 Tes Kirim WA"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 4. Browser Automation (Astro / KlikIndomaret / Alfagift Login Session) */}
+                    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-white">
+                          🌐 Browser Automation (Cek Harga Member)
+                        </div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                            integrations?.browserAutomation?.available
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-slate-700/70 text-slate-300"
+                          }`}
+                        >
+                          {integrations?.browserAutomation?.available
+                            ? `${integrations.browserAutomation.browserName}${integrations.browserAutomation.profileExists ? " · Sesi Siap" : ""}`
+                            : "Tidak Tersedia"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10.5px] text-slate-400">
+                        Klik salah satu situs di bawah untuk membuka browser login. Login sekali saja lalu tutup jendelanya — sesi tersimpan untuk cek harga live Hidayati!
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {[
+                          { label: "KlikIndomaret", url: "https://www.klikindomaret.com" },
+                          { label: "Alfagift", url: "https://alfagift.id" },
+                          { label: "Astro", url: "https://www.astronauts.id" },
+                        ].map((site) => (
+                          <button
+                            key={site.label}
+                            type="button"
+                            disabled={
+                              connBusy !== null ||
+                              !integrations?.browserAutomation?.available
+                            }
+                            onClick={() =>
+                              runIntegrationAction("open_login_browser", site.url)
+                            }
+                            className="cursor-pointer rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {connBusy === `open_login_browser:${site.url}`
+                              ? "Membuka..."
+                              : `🔐 Login ${site.label}`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 5. Universal Webhook (n8n / Make / Zapier) */}
+                    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-white">
+                          🔗 Webhook Universal (n8n / Make / Zapier)
+                        </div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                            integrations?.webhook.configured
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-slate-700/70 text-slate-300"
+                          }`}
+                        >
+                          {integrations?.webhook.configured ? "Aktif" : "Opsional"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10.5px] text-slate-400">
+                        Isi CUSTOM_WEBHOOK_URL di app/.env.local untuk menyambungkan Hidayati ke Notion, Gmail, Sheets, Slack, atau alur n8n kamu.
+                      </p>
+                      <div className="mt-2">
+                        <button
+                          type="button"
+                          disabled={connBusy !== null || !integrations?.webhook.configured}
+                          onClick={() => runIntegrationAction("test_webhook")}
+                          className="cursor-pointer rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {connBusy === "test_webhook" ? "Mengirim..." : "⚡ Tes Webhook"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : isMayaSelected && mayaTab === "board" ? (
+                  <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
+                    <div>
+                      <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        {language === "id"
+                          ? `Rencana Tersimpan (${mayaPlans.length})`
+                          : `Saved Plans (${mayaPlans.length})`}
+                      </div>
+                      {mayaPlans.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] p-3 text-[11px] text-slate-400">
+                          {language === "id"
+                            ? "Belum ada rencana. Chat Hidayati untuk menyusun rencana harian, proyek, atau jadwal."
+                            : "No plans yet. Chat with Hidayati to draft a plan."}
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {mayaPlans.map((plan) => (
+                            <div
+                              key={plan.id}
+                              className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-white">
+                                  {plan.title}
+                                </span>
+                                <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[9.5px] font-semibold text-amber-200">
+                                  {plan.status} · {plan.timeframe}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-[11px] text-slate-300">
+                                {plan.goal}
+                              </p>
+                              <ol className="mt-1.5 list-decimal space-y-0.5 pl-4 text-[10.5px] text-slate-400">
+                                {plan.steps.map((step, i) => (
+                                  <li key={`${plan.id}-s-${i}`}>{step}</li>
+                                ))}
+                              </ol>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                        {language === "id"
+                          ? `Daftar Task (${openMayaTaskCount} aktif / ${mayaTasks.length} total)`
+                          : `Tasks (${openMayaTaskCount} open / ${mayaTasks.length} total)`}
+                      </div>
+                      {mayaTasks.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] p-3 text-[11px] text-slate-400">
+                          {language === "id"
+                            ? "Belum ada task tercatat. Minta Hidayati mencatat task kamu di tab Chat."
+                            : "No tasks yet. Ask Hidayati to add tasks in the Chat tab."}
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {mayaTasks.map((task) => {
+                            const isDone = task.status === "done";
+                            return (
+                              <div
+                                key={task.id}
+                                className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-2"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onToggleMayaTask?.(
+                                      task.id,
+                                      isDone ? "pending" : "done",
+                                    )
+                                  }
+                                  className={`mt-0.5 flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded border text-[10px] transition ${
+                                    isDone
+                                      ? "border-emerald-400 bg-emerald-500 text-slate-950"
+                                      : "border-white/30 bg-white/5 text-transparent hover:border-emerald-400"
+                                  }`}
+                                  title="Toggle selesai"
+                                >
+                                  ✓
+                                </button>
+                                <div className="min-w-0 flex-1">
+                                  <div
+                                    className={`text-[11.5px] font-medium ${
+                                      isDone
+                                        ? "text-slate-500 line-through"
+                                        : "text-white"
+                                    }`}
+                                  >
+                                    {task.title}
+                                  </div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[9.5px] text-slate-400">
+                                    <span className="rounded bg-white/10 px-1.5 py-0.5 uppercase">
+                                      {task.priority}
+                                    </span>
+                                    <span className="rounded bg-white/5 px-1.5 py-0.5">
+                                      {task.category}
+                                    </span>
+                                    {task.dueDate && (
+                                      <span className="text-amber-300/90">
+                                        ⏰ {task.dueDate}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                        ⏰ {language === "id" ? `Pengingat Otomatis (${scheduledReminders.length})` : `Scheduled Reminders (${scheduledReminders.length})`}
+                      </div>
+                      {scheduledReminders.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] p-2.5 text-[10.5px] text-slate-400">
+                          {language === "id"
+                            ? "Belum ada pengingat otomatis. Coba chat: 'Ingatkan saya jam 15.00 bayar tagihan'."
+                            : "No scheduled reminders yet."}
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {scheduledReminders.map((rem) => (
+                            <div
+                              key={rem.id}
+                              className="rounded-xl border border-sky-400/20 bg-sky-500/10 px-2.5 py-2"
+                            >
+                              <div className="font-semibold text-white">{rem.title}</div>
+                              <div className="text-[10px] text-sky-200/80">
+                                ⏰ {rem.triggerAtIso} · {rem.repeat} · {rem.channel}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                        🧠 {language === "id" ? `Memori Hidayati (${mayaMemories.length})` : `Long-Term Memory (${mayaMemories.length})`}
+                      </div>
+                      {mayaMemories.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] p-2.5 text-[10.5px] text-slate-400">
+                          {language === "id"
+                            ? "Belum ada memori tersimpan. Hidayati otomatis mengingat preferensi & info penting kamu."
+                            : "No saved memories yet."}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {mayaMemories.map((mem) => (
+                            <span
+                              key={mem.id}
+                              className="rounded-lg border border-white/10 bg-white/[0.05] px-2 py-1 text-[10px] text-slate-200"
+                            >
+                              <strong className="text-purple-200">{mem.key}:</strong> {mem.value}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+                    {messages.map((msg) => (
+                      <div
+                        key={msg.id}
+                        className={`flex flex-col ${
+                          msg.sender === "owner" ? "items-end" : "items-start"
+                        }`}
+                      >
+                        <div
+                          className={`max-w-[90%] rounded-2xl px-3 py-2.5 text-xs leading-relaxed ${
+                            msg.sender === "owner"
+                              ? "rounded-br-sm bg-emerald-500 font-medium text-slate-950"
+                              : "rounded-bl-sm border border-white/10 bg-white/[0.06] text-slate-100"
+                          }`}
+                        >
+                          <p className="whitespace-pre-wrap">{msg.text}</p>
+
+                          {msg.toolEvents && msg.toolEvents.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {msg.toolEvents.map((ev, idx) => (
+                                <span
+                                  key={`${msg.id}-ev-${idx}`}
+                                  className="rounded-md border border-emerald-400/25 bg-emerald-500/10 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-200"
+                                >
+                                  ✓ {ev}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Specialist Action Proposal Box inside Room Chat */}
+                          {msg.proposal && (
+                            <div className="mt-2.5 rounded-xl border border-white/12 bg-slate-950/70 p-2.5">
+                              <div className="text-[9.5px] font-bold uppercase tracking-wider text-amber-300">
+                                {language === "id"
+                                  ? "Pengajuan Aksi · Menunggu Kendali Owner"
+                                  : "Action Proposal · Owner Approval"}
+                              </div>
+                              <p className="mt-1 text-[11px] leading-snug text-slate-200">
+                                {msg.proposal.actionText}
+                              </p>
+
+                              {msg.proposal.status === "pending" ? (
+                                <div className="mt-2.5 flex items-center gap-2">
+                                  <button
+                                    onClick={() =>
+                                      onProposalDecision(
+                                        selectedEmployeeId,
+                                        "executed",
+                                        msg.id,
+                                      )
+                                    }
+                                    className="flex-1 cursor-pointer rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 transition hover:bg-emerald-400"
+                                  >
+                                    ✅ {language === "id" ? "Lakukan" : "Execute"}
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      onProposalDecision(
+                                        selectedEmployeeId,
+                                        "done",
+                                        msg.id,
+                                      )
+                                    }
+                                    className="flex-1 cursor-pointer rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-white/20"
+                                  >
+                                    ✔ {language === "id" ? "Selesai" : "Done"}
+                                  </button>
+                                </div>
+                              ) : msg.proposal.status === "executed" ? (
+                                <div className="mt-2 space-y-1">
+                                  <div className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
+                                    <span>✓</span>
+                                    <span>
+                                      {language === "id"
+                                        ? "Disetujui Owner · Dijalankan"
+                                        : "Approved by Owner · Executed"}
+                                    </span>
+                                  </div>
+                                  {msg.proposal.resultSummary && (
+                                    <div className="text-[10px] text-emerald-200/80">
+                                      {msg.proposal.resultSummary}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-slate-700/60 px-2 py-1 text-[10px] font-semibold text-slate-300">
+                                  <span>✔</span>
+                                  <span>
+                                    {language === "id"
+                                      ? "Ditandai Selesai oleh Owner"
+                                      : "Marked Done by Owner"}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <span className="mt-0.5 flex items-center gap-1.5 px-1 text-[9px] text-slate-500">
+                          <span>
+                            {msg.sender === "owner" ? "Owner" : emp.name} · {msg.time}
+                          </span>
+                          {msg.provider && (
+                            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[8.5px] text-slate-400">
+                              ⚡ {msg.provider}
+                              {msg.model ? ` (${msg.model})` : ""}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+
+                    {isSelectedThinking && (
+                      <div className="flex flex-col items-start">
+                        <div className="rounded-2xl rounded-bl-sm border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                          <span className="animate-pulse">
+                            {isMayaSelected
+                              ? language === "id"
+                                ? "Hidayati sedang berpikir, riset & berkoordinasi..."
+                                : "Hidayati is thinking, researching & coordinating..."
+                              : language === "id"
+                                ? `${emp.name} sedang mengerjakan tugas (${emp.role})...`
+                                : `${emp.name} is working on your request (${emp.role})...`}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                    <div ref={chatEndRef} />
+                  </div>
+                )}
 
                 {/* Chat Input */}
                 <form
@@ -464,24 +1101,35 @@ export function OfficeTopBar({
                   <input
                     type="text"
                     value={draft}
+                    disabled={isSelectedThinking}
                     onChange={(e) => setDraft(e.target.value)}
                     placeholder={
-                      language === "id"
-                        ? `Beri arahan / minta update ke ${emp.name}...`
-                        : `Send instruction to ${emp.name}...`
+                      isMayaSelected
+                        ? language === "id"
+                          ? "Chat Hidayati: bandingkan harga, pengingat, delegasi tim..."
+                          : "Ask Hidayati to research prices, set reminders, delegate..."
+                        : language === "id"
+                          ? `Beri tugas nyata ke ${emp.name} (${emp.role})...`
+                          : `Assign live AI task to ${emp.name}...`
                     }
-                    className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.05] px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-400/60"
+                    className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.05] px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-400/60 disabled:opacity-50"
                   />
                   <button
                     type="submit"
-                    className="cursor-pointer rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+                    disabled={isSelectedThinking}
+                    className="cursor-pointer rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {language === "id" ? "Kirim" : "Send"}
+                    {isSelectedThinking
+                      ? "..."
+                      : language === "id"
+                        ? "Kirim"
+                        : "Send"}
                   </button>
                 </form>
               </div>
             </div>
           )}
+          </div>
         </div>
       </div>
     </header>
@@ -491,15 +1139,26 @@ export function OfficeTopBar({
 export function OwnerBriefingCard({
   employeeId,
   language,
+  customSummary,
+  customProposal,
+  customMetrics,
   onExecute,
   onFinish,
 }: {
   employeeId: EmployeeId;
   language: "id" | "en";
+  customSummary?: string;
+  customProposal?: string;
+  customMetrics?: BriefingMetric[];
   onExecute: () => void;
   onFinish: () => void;
 }) {
   const emp = EMPLOYEE_MAP[employeeId] ?? EMPLOYEES[0];
+  const summaryText =
+    customSummary || (language === "id" ? emp.updateSummaryId : emp.updateSummaryEn);
+  const proposalText =
+    customProposal || (language === "id" ? emp.proposalId : emp.proposalEn);
+  const metrics = customMetrics ?? emp.metrics;
 
   return (
     <div className="pointer-events-auto absolute right-4 top-4 z-20 w-[330px] rounded-2xl border border-emerald-400/35 bg-slate-950/90 p-4 text-left shadow-2xl backdrop-blur-xl">
@@ -512,12 +1171,10 @@ export function OwnerBriefingCard({
         </span>
       </div>
       <div className="mt-1.5 text-sm font-semibold text-white">{emp.name}</div>
-      <p className="mt-1 text-xs leading-relaxed text-slate-200">
-        {language === "id" ? emp.updateSummaryId : emp.updateSummaryEn}
-      </p>
+      <p className="mt-1 text-xs leading-relaxed text-slate-200">{summaryText}</p>
 
       <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-        {emp.metrics.map((m) => (
+        {metrics.map((m) => (
           <div key={m.labelEn} className="rounded-xl bg-white/5 p-2.5">
             <div className="text-[10px] text-slate-400">
               {language === "id" ? m.labelId : m.labelEn}
@@ -535,7 +1192,7 @@ export function OwnerBriefingCard({
           {language === "id" ? "Pengajuan Selanjutnya" : "Proposed Next Action"}
         </div>
         <p className="mt-1 text-[11px] leading-snug text-slate-200">
-          {language === "id" ? emp.proposalId : emp.proposalEn}
+          {proposalText}
         </p>
       </div>
 

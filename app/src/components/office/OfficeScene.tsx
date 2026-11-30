@@ -88,8 +88,8 @@ const ROOM_ZONES: ClickableZone[] = [
   },
   {
     id: "assistant",
-    labelId: "Meja Owner Assistant · Maya",
-    labelEn: "Owner Assistant · Maya",
+    labelId: "Meja Owner Assistant · Hidayati",
+    labelEn: "Owner Assistant · Hidayati",
     accent: "#fbbf24",
     center: [1.35, -7.25],
     size: [2.9, 3.2],
