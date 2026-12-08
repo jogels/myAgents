@@ -27,7 +27,11 @@ import type {
   TaskStatus,
 } from "@/lib/store/mayaStore";
 import type { ProjectItem } from "@/lib/store/projectStore";
-import type { SpecialistId, TeamStoreData } from "@/lib/store/teamStore";
+import type {
+  SpecialistId,
+  SpecialistStats,
+  TeamStoreData,
+} from "@/lib/store/teamStore";
 
 type EmployeeCommand = { station: StationId; seq: number };
 type EmployeeLiveState = { station: StationId; moving: boolean };
@@ -70,14 +74,10 @@ function createInitialChatHistory(): Record<EmployeeId, ChatMessage[]> {
           ]
         : [
             {
-              id: `init-${e.id}`,
+              id: `loading-${e.id}`,
               sender: "agent" as const,
               text: e.updateSummaryId,
-              time: "09:00",
-              proposal: {
-                actionText: e.proposalId,
-                status: "pending" as const,
-              },
+              time: "--:--",
             },
           ],
     ]),
@@ -93,6 +93,7 @@ function mapStoredMessages(messages: MayaChatMessage[]): ChatMessage[] {
     provider: m.provider,
     model: m.model,
     toolEvents: m.toolEvents,
+    evidences: m.evidences,
     proposal: m.proposal
       ? {
           id: m.proposal.id,
@@ -121,6 +122,7 @@ export default function Home() {
   const [mayaReminders, setMayaReminders] = useState<MayaReminder[]>([]);
   const [mayaMemories, setMayaMemories] = useState<MayaMemory[]>([]);
   const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [teamStats, setTeamStats] = useState<Partial<Record<SpecialistId, SpecialistStats>>>({});
   const [llmProviders, setLlmProviders] = useState<ProviderStatusInfo[]>([]);
   const [integrations, setIntegrations] = useState<AllIntegrationsStatus | null>(null);
   const [thinkingAgentId, setThinkingAgentId] = useState<EmployeeId | null>(null);
@@ -149,6 +151,9 @@ export default function Home() {
   );
 
   const syncTeamStore = useCallback((teamStore: TeamStoreData) => {
+    if (teamStore.stats) {
+      setTeamStats(teamStore.stats);
+    }
     setChatHistory((prev) => {
       const next = { ...prev };
       (Object.keys(teamStore.chats) as SpecialistId[]).forEach((id) => {
@@ -296,6 +301,16 @@ export default function Home() {
               }));
             }
             sendEmployeeTo(empId, "desk");
+            if (empId === "threads") {
+              fetch("/api/integrations/status", { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((intData) => {
+                  if (intData?.ok && intData.integrations) {
+                    setIntegrations(intData.integrations as AllIntegrationsStatus);
+                  }
+                })
+                .catch(() => {});
+            }
             return;
           }
         } catch {
@@ -481,51 +496,156 @@ export default function Home() {
     [],
   );
 
-  const mayaBriefingProps = useMemo(() => {
-    const openTasks = mayaTasks.filter((t) => t.status !== "done").length;
-    const activePlans = mayaPlans.filter((p) => p.status !== "completed").length;
-    const activeReminders = mayaReminders.filter((r) => r.status === "scheduled").length;
-    const mayaMessages = chatHistory.assistant ?? [];
-    const latestPending = [...mayaMessages]
+  const liveBriefingProps = useMemo(() => {
+    if (selectedEmployeeId === "assistant") {
+      const openTasks = mayaTasks.filter((t) => t.status !== "done").length;
+      const activePlans = mayaPlans.filter((p) => p.status !== "completed").length;
+      const activeReminders = mayaReminders.filter((r) => r.status === "scheduled").length;
+      const mayaMessages = chatHistory.assistant ?? [];
+      const latestPending = [...mayaMessages]
+        .reverse()
+        .find((m) => m.proposal?.status === "pending");
+
+      const metrics: BriefingMetric[] = [
+        {
+          labelId: "Project Aktif",
+          labelEn: "Projects",
+          value: `${projects.length} Project`,
+          colorClass: "text-amber-300",
+        },
+        {
+          labelId: "Task Terbuka",
+          labelEn: "Open Tasks",
+          value: `${openTasks} Task`,
+          colorClass: "text-emerald-300",
+        },
+        {
+          labelId: "Pengingat Aktif",
+          labelEn: "Reminders",
+          value: `${activeReminders} Jadwal`,
+          colorClass: "text-sky-300",
+        },
+        {
+          labelId: "Rencana",
+          labelEn: "Plans",
+          value: `${activePlans} Plan`,
+          colorClass: "text-slate-200",
+        },
+      ];
+
+      return {
+        customSummary:
+          language === "id"
+            ? `Halo Boss! Saat ini ada ${projects.length} project, ${openTasks} task terbuka, dan ${activeReminders} pengingat otomatis aktif.`
+            : `Hi Boss! You have ${projects.length} projects, ${openTasks} open tasks, and ${activeReminders} scheduled reminders.`,
+        customProposal: latestPending?.proposal?.actionText,
+        customMetrics: metrics,
+      };
+    }
+
+    const specId = selectedEmployeeId as SpecialistId;
+    const specMessages = chatHistory[specId] ?? [];
+    const latestPending = [...specMessages]
       .reverse()
       .find((m) => m.proposal?.status === "pending");
+    const latestAgentMsg = [...specMessages]
+      .reverse()
+      .find((m) => m.sender === "agent");
+    const stat = teamStats[specId] ?? {
+      tasksCompleted: 0,
+      evidencesCaptured: 0,
+      leadsFound: 0,
+      postsPublished: 0,
+    };
+
+    if (specId === "threads") {
+      const tg = integrations?.threads;
+      const apiLabel = tg?.connected
+        ? `@${tg.username || "aktif"}`
+        : tg?.configured
+          ? "Token Error"
+          : "Belum Aktif";
+      const quotaText = tg
+        ? `${tg.safety.postsToday}/${tg.safety.maxPostsPerDay} hari ini`
+        : `${stat.postsPublished}`;
+
+      const metrics: BriefingMetric[] = [
+        {
+          labelId: "Post Live (Aman)",
+          labelEn: "Live Posts",
+          value: quotaText,
+          colorClass: "text-emerald-300",
+        },
+        {
+          labelId: "Prospek Ditemukan",
+          labelEn: "Leads Found",
+          value: `${stat.leadsFound}`,
+          colorClass: "text-amber-300",
+        },
+        {
+          labelId: "Bukti Link/Gambar",
+          labelEn: "Evidences",
+          value: `${stat.evidencesCaptured}`,
+          colorClass: "text-sky-300",
+        },
+        {
+          labelId: "Threads API",
+          labelEn: "Threads API",
+          value: apiLabel,
+          colorClass: tg?.connected ? "text-emerald-300" : "text-slate-300",
+        },
+      ];
+
+      return {
+        customSummary: latestAgentMsg?.text.slice(0, 220),
+        customProposal: latestPending?.proposal?.actionText,
+        customMetrics: metrics,
+      };
+    }
 
     const metrics: BriefingMetric[] = [
       {
-        labelId: "Project Aktif",
-        labelEn: "Projects",
-        value: `${projects.length} Project`,
-        colorClass: "text-amber-300",
-      },
-      {
-        labelId: "Task Terbuka",
-        labelEn: "Open Tasks",
-        value: `${openTasks} Task`,
+        labelId: "Task Selesai",
+        labelEn: "Tasks Done",
+        value: `${stat.tasksCompleted}`,
         colorClass: "text-emerald-300",
       },
       {
-        labelId: "Pengingat Aktif",
-        labelEn: "Reminders",
-        value: `${activeReminders} Jadwal`,
+        labelId: "Bukti Sumber",
+        labelEn: "Evidences",
+        value: `${stat.evidencesCaptured}`,
         colorClass: "text-sky-300",
       },
       {
-        labelId: "Rencana",
-        labelEn: "Plans",
-        value: `${activePlans} Plan`,
+        labelId: "Prospek",
+        labelEn: "Leads",
+        value: `${stat.leadsFound}`,
+        colorClass: "text-amber-300",
+      },
+      {
+        labelId: "Status",
+        labelEn: "Status",
+        value: stat.tasksCompleted > 0 ? "Aktif" : "Standby",
         colorClass: "text-slate-200",
       },
     ];
 
     return {
-      customSummary:
-        language === "id"
-          ? `Halo Boss! Saat ini ada ${projects.length} project, ${openTasks} task terbuka, dan ${activeReminders} pengingat otomatis aktif.`
-          : `Hi Boss! You have ${projects.length} projects, ${openTasks} open tasks, and ${activeReminders} scheduled reminders.`,
+      customSummary: latestAgentMsg?.text.slice(0, 220),
       customProposal: latestPending?.proposal?.actionText,
       customMetrics: metrics,
     };
-  }, [chatHistory.assistant, language, mayaPlans, mayaReminders, mayaTasks, projects.length]);
+  }, [
+    chatHistory,
+    integrations?.threads,
+    language,
+    mayaPlans,
+    mayaReminders,
+    mayaTasks,
+    projects.length,
+    selectedEmployeeId,
+    teamStats,
+  ]);
 
   const selectedLive = employeeStates[selectedEmployeeId];
   const showBriefing =
@@ -579,21 +699,9 @@ export default function Home() {
           <OwnerBriefingCard
             employeeId={selectedEmployeeId}
             language={language}
-            customSummary={
-              selectedEmployeeId === "assistant"
-                ? mayaBriefingProps.customSummary
-                : undefined
-            }
-            customProposal={
-              selectedEmployeeId === "assistant"
-                ? mayaBriefingProps.customProposal
-                : undefined
-            }
-            customMetrics={
-              selectedEmployeeId === "assistant"
-                ? mayaBriefingProps.customMetrics
-                : undefined
-            }
+            customSummary={liveBriefingProps.customSummary}
+            customProposal={liveBriefingProps.customProposal}
+            customMetrics={liveBriefingProps.customMetrics}
             onExecute={() => handleProposalDecision(selectedEmployeeId, "executed")}
             onFinish={() => handleProposalDecision(selectedEmployeeId, "done")}
           />

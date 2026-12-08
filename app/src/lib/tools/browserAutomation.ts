@@ -4,15 +4,23 @@ import path from "node:path";
 import { extractRupiahPrices } from "@/lib/tools/webResearch";
 
 const PROFILE_DIR = path.join(process.cwd(), "data", "browser-profile");
+const EVIDENCE_DIR = path.join(process.cwd(), "data", "evidence");
+
+let lastCaptureAt = 0;
 
 const BROWSER_CANDIDATES = [
   process.env.BROWSER_EXECUTABLE_PATH?.trim(),
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "/usr/bin/google-chrome",
   "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
 ].filter((p): p is string => Boolean(p));
 
 export type BrowserAutomationStatus = {
@@ -205,6 +213,120 @@ export async function openInteractiveLoginBrowser(
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Gagal membuka browser login",
+    };
+  }
+}
+
+export type CaptureEvidenceResult = {
+  ok: boolean;
+  url: string;
+  finalUrl?: string;
+  title?: string;
+  imageUrl?: string;
+  textExcerpt?: string;
+  requiresAuth?: boolean;
+  capturedAt: string;
+  error?: string;
+};
+
+/**
+ * Politely captures a read-only screenshot & visible text of a public URL as
+ * verifiable visual evidence for a specialist task (saved to app/data/evidence/).
+ * Never attempts to bypass CAPTCHA or login gates.
+ */
+export async function capturePageEvidence(params: {
+  url: string;
+  prefix?: string;
+  waitMs?: number;
+}): Promise<CaptureEvidenceResult> {
+  const { url, prefix = "proof", waitMs = 2500 } = params;
+  const capturedAt = new Date().toISOString();
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { ok: false, url, capturedAt, error: "URL harus diawali http:// atau https://" };
+    }
+  } catch {
+    return { ok: false, url, capturedAt, error: "Format URL tidak valid." };
+  }
+
+  const browserInfo = findInstalledBrowser();
+  if (!browserInfo.path) {
+    return {
+      ok: false,
+      url,
+      capturedAt,
+      error: "Browser Chrome/Edge tidak ditemukan. Set BROWSER_EXECUTABLE_PATH di app/.env.local.",
+    };
+  }
+
+  // Polite pacing (>= 2.5s between screenshots) so we never trigger anti-bot rate limits
+  const elapsed = Date.now() - lastCaptureAt;
+  if (elapsed < 2500) {
+    await new Promise((r) => setTimeout(r, 2500 - elapsed));
+  }
+  lastCaptureAt = Date.now();
+
+  await fs.mkdir(EVIDENCE_DIR, { recursive: true });
+  const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 20) || "proof";
+  const filename = `${safePrefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.png`;
+  const filePath = path.join(EVIDENCE_DIR, filename);
+
+  try {
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch({
+      executablePath: browserInfo.path,
+      headless: true,
+    });
+
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        locale: "id-ID",
+        timezoneId: "Asia/Jakarta",
+      });
+      const page = await context.newPage();
+      await page.goto(parsed.toString(), {
+        waitUntil: "domcontentloaded",
+        timeout: 20000,
+      });
+      await page.waitForTimeout(Math.min(Math.max(waitMs, 1000), 6000));
+
+      const finalUrl = page.url();
+      const title = (await page.title()).trim();
+      const visibleText = await page
+        .evaluate(() => (document.body?.innerText || "").replace(/\s+/g, " ").trim())
+        .catch(() => "");
+
+      await page.screenshot({ path: filePath, fullPage: false });
+
+      const lower = `${title} ${visibleText.slice(0, 800)}`.toLowerCase();
+      const requiresAuth =
+        /captcha|verify you are human|cloudflare|log in to threads|sign in to continue/i.test(
+          lower,
+        );
+
+      return {
+        ok: true,
+        url,
+        finalUrl,
+        title: title || parsed.hostname,
+        imageUrl: `/api/evidence/${filename}`,
+        textExcerpt: visibleText.slice(0, 1500),
+        requiresAuth,
+        capturedAt,
+      };
+    } finally {
+      await browser.close().catch(() => {});
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      url,
+      capturedAt,
+      error: err instanceof Error ? err.message : "Gagal mengambil screenshot bukti",
     };
   }
 }

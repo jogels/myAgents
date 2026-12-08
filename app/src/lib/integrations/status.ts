@@ -1,3 +1,4 @@
+import { DatabaseStatus, getDatabaseStatus } from "@/lib/db/postgres";
 import {
   BrowserAutomationStatus,
   getBrowserAutomationStatus,
@@ -7,12 +8,15 @@ import {
   GoogleCalendarStatus,
 } from "./googleCalendar";
 import { getTelegramStatus, TelegramStatus } from "./telegram";
+import { getThreadsStatus, ThreadsStatus } from "./threads";
 import { getWhatsAppStatus, WhatsAppStatus } from "./whatsapp";
 
 export type AllIntegrationsStatus = {
+  database: DatabaseStatus;
   googleCalendar: GoogleCalendarStatus;
   telegram: TelegramStatus;
   whatsapp: WhatsAppStatus;
+  threads: ThreadsStatus;
   browserAutomation: BrowserAutomationStatus;
   webhook: {
     configured: boolean;
@@ -27,9 +31,11 @@ export async function getAllIntegrationsStatus(): Promise<AllIntegrationsStatus>
       }
     ).__myagentsTelegramPoller?.started,
   );
-  const [googleCalendar, telegram] = await Promise.all([
+  const [database, googleCalendar, telegram, threads] = await Promise.all([
+    getDatabaseStatus(),
     getGoogleCalendarStatus(),
     getTelegramStatus(pollerStarted),
+    getThreadsStatus(),
   ]);
   const whatsapp = getWhatsAppStatus();
   const browserAutomation = getBrowserAutomationStatus();
@@ -38,9 +44,11 @@ export async function getAllIntegrationsStatus(): Promise<AllIntegrationsStatus>
   };
 
   return {
+    database,
     googleCalendar,
     telegram,
     whatsapp,
+    threads,
     browserAutomation,
     webhook,
   };

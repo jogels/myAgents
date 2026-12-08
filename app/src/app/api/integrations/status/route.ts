@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getDatabaseStatus } from "@/lib/db/postgres";
 import {
   disconnectGoogleCalendar,
   listGoogleCalendarEvents,
@@ -9,11 +10,15 @@ import {
   sendTelegramMessage,
 } from "@/lib/integrations/telegram";
 import { ensureTelegramPollerStarted } from "@/lib/integrations/telegramPoller";
+import { getThreadsStatus } from "@/lib/integrations/threads";
 import {
   sendWhatsAppMessage,
   triggerCustomWebhook,
 } from "@/lib/integrations/whatsapp";
-import { ensureReminderSchedulerStarted } from "@/lib/scheduler/reminderScheduler";
+import {
+  ensureReminderSchedulerStarted,
+  sendProactiveProjectCheckIn,
+} from "@/lib/scheduler/reminderScheduler";
 import { openInteractiveLoginBrowser } from "@/lib/tools/browserAutomation";
 
 export async function GET() {
@@ -31,6 +36,9 @@ export async function POST(req: Request) {
         | "test_telegram"
         | "test_whatsapp"
         | "test_webhook"
+        | "test_threads"
+        | "test_database"
+        | "send_proactive_checkin"
         | "disconnect_google"
         | "list_calendar"
         | "open_login_browser";
@@ -90,6 +98,42 @@ export async function POST(req: Request) {
       const result = await listGoogleCalendarEvents({ daysAhead: 7, maxResults: 8 });
       return NextResponse.json({
         ...result,
+        integrations: await getAllIntegrationsStatus(),
+      });
+    }
+
+    if (body.action === "test_threads") {
+      const status = await getThreadsStatus();
+      return NextResponse.json({
+        ok: status.connected,
+        message: status.connected
+          ? `Threads terhubung sebagai @${status.username || status.userId} (Kuota aman hari ini: ${status.safety.postsToday}/${status.safety.maxPostsPerDay} post).`
+          : status.error ||
+            "THREADS_ACCESS_TOKEN belum diisi di app/.env.local.",
+        error: status.connected ? undefined : status.error,
+        integrations: await getAllIntegrationsStatus(),
+      });
+    }
+
+    if (body.action === "test_database") {
+      const db = await getDatabaseStatus();
+      return NextResponse.json({
+        ok: db.connected,
+        message: db.connected
+          ? `Terhubung ke ${db.provider}! Seluruh project, chat, memori, task & koneksi otomatis tersinkronisasi lintas laptop.`
+          : db.error || "DATABASE_URL belum diisi di app/.env.local (saat ini pakai JSON lokal).",
+        error: db.connected ? undefined : db.error,
+        integrations: await getAllIntegrationsStatus(),
+      });
+    }
+
+    if (body.action === "send_proactive_checkin") {
+      const result = await sendProactiveProjectCheckIn({ force: true });
+      return NextResponse.json({
+        ...result,
+        message: result.ok
+          ? `Hidayati berhasil mengirim check-in proaktif project via ${result.sentVia.join(", ")}!`
+          : undefined,
         integrations: await getAllIntegrationsStatus(),
       });
     }

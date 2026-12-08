@@ -1,5 +1,10 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import {
+  isPostgresConfigured,
+  readPgDocument,
+  writePgDocument,
+} from "@/lib/db/postgres";
 
 export type TaskPriority = "low" | "medium" | "high";
 export type TaskCategory =
@@ -20,7 +25,19 @@ export type ProposalActionType =
   | "send_whatsapp"
   | "trigger_webhook"
   | "delegate_team"
+  | "publish_threads_post"
+  | "reply_threads_post"
   | "general";
+
+export type TaskEvidence = {
+  id: string;
+  type: "screenshot" | "link" | "post" | "lead";
+  label: string;
+  url?: string;
+  imageUrl?: string;
+  meta?: string;
+  capturedAt: string;
+};
 
 export type MayaPlan = {
   id: string;
@@ -66,10 +83,12 @@ export type MayaChatMessage = {
   provider?: string;
   model?: string;
   toolEvents?: string[];
+  evidences?: TaskEvidence[];
   proposal?: {
     id: string;
     actionType: ProposalActionType;
     actionText: string;
+    payload?: Record<string, unknown>;
     status: ProposalStatus;
     resultSummary?: string;
   };
@@ -163,40 +182,82 @@ function createSeedStore(): MayaStoreData {
   };
 }
 
-export async function readMayaStore(): Promise<MayaStoreData> {
+function normalizeMayaStore(parsed: Partial<MayaStoreData>): MayaStoreData {
+  if (!parsed || !Array.isArray(parsed.messages)) {
+    return createSeedStore();
+  }
+  return {
+    version: 1,
+    plans: Array.isArray(parsed.plans) ? parsed.plans : [],
+    tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+    proposals: Array.isArray(parsed.proposals) ? parsed.proposals : [],
+    memories: Array.isArray(parsed.memories) ? parsed.memories : [],
+    reminders: Array.isArray(parsed.reminders) ? parsed.reminders : [],
+    messages: parsed.messages,
+    updatedAt: parsed.updatedAt || new Date().toISOString(),
+  };
+}
+
+async function readLocalMayaFile(): Promise<MayaStoreData | null> {
   try {
     const raw = await fs.readFile(STORE_PATH, "utf-8");
     const parsed = JSON.parse(raw) as Partial<MayaStoreData>;
-    if (!parsed || !Array.isArray(parsed.messages)) {
-      return createSeedStore();
-    }
-    return {
-      version: 1,
-      plans: Array.isArray(parsed.plans) ? parsed.plans : [],
-      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
-      proposals: Array.isArray(parsed.proposals) ? parsed.proposals : [],
-      memories: Array.isArray(parsed.memories) ? parsed.memories : [],
-      reminders: Array.isArray(parsed.reminders) ? parsed.reminders : [],
-      messages: parsed.messages,
-      updatedAt: parsed.updatedAt || new Date().toISOString(),
-    };
+    return normalizeMayaStore(parsed);
   } catch {
-    const seed = createSeedStore();
-    await writeMayaStore(seed).catch(() => {});
-    return seed;
+    return null;
   }
 }
 
-export async function writeMayaStore(data: MayaStoreData): Promise<void> {
+async function writeLocalMayaFile(payload: MayaStoreData): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true });
+  const tmpPath = `${STORE_PATH}.${Date.now()}.tmp`;
+  await fs.writeFile(tmpPath, JSON.stringify(payload, null, 2), "utf-8");
+  await fs.rename(tmpPath, STORE_PATH);
+}
+
+export async function readMayaStore(): Promise<MayaStoreData> {
+  if (isPostgresConfigured()) {
+    try {
+      const pgDoc = await readPgDocument<Partial<MayaStoreData>>("maya_store");
+      if (pgDoc && Array.isArray(pgDoc.messages)) {
+        return normalizeMayaStore(pgDoc);
+      }
+      const local = await readLocalMayaFile();
+      if (local) {
+        await writePgDocument("maya_store", local).catch(() => {});
+        return local;
+      }
+      const seed = createSeedStore();
+      await writePgDocument("maya_store", seed).catch(() => {});
+      return seed;
+    } catch (err) {
+      console.warn("[MayaStore] PostgreSQL read fallback to local JSON:", err);
+    }
+  }
+
+  const local = await readLocalMayaFile();
+  if (local) return local;
+  const seed = createSeedStore();
+  await writeLocalMayaFile(seed).catch(() => {});
+  return seed;
+}
+
+export async function writeMayaStore(data: MayaStoreData): Promise<void> {
   const payload: MayaStoreData = {
     ...data,
     version: 1,
     updatedAt: new Date().toISOString(),
   };
-  const tmpPath = `${STORE_PATH}.${Date.now()}.tmp`;
-  await fs.writeFile(tmpPath, JSON.stringify(payload, null, 2), "utf-8");
-  await fs.rename(tmpPath, STORE_PATH);
+
+  if (isPostgresConfigured()) {
+    try {
+      await writePgDocument("maya_store", payload);
+    } catch (err) {
+      console.warn("[MayaStore] PostgreSQL write failed, saving local copy:", err);
+    }
+  }
+
+  await writeLocalMayaFile(payload).catch(() => {});
 }
 
 export function makeId(prefix: string): string {

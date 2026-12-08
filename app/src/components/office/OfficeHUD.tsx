@@ -9,6 +9,7 @@ import type {
   MayaPlan,
   MayaReminder,
   MayaTask,
+  TaskEvidence,
   TaskStatus,
 } from "@/lib/store/mayaStore";
 import type { ProjectItem } from "@/lib/store/projectStore";
@@ -33,6 +34,7 @@ export type ChatMessage = {
   provider?: string;
   model?: string;
   toolEvents?: string[];
+  evidences?: TaskEvidence[];
   proposal?: {
     id?: string;
     actionText: string;
@@ -40,6 +42,31 @@ export type ChatMessage = {
     resultSummary?: string;
   };
 };
+
+function renderTextWithLinks(text: string, isOwner: boolean) {
+  const urlRegex = /(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+  const parts = text.split(urlRegex);
+  return parts.map((part, idx) => {
+    if (/^https?:\/\//i.test(part)) {
+      return (
+        <a
+          key={`url-${idx}`}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`underline decoration-dotted underline-offset-2 break-all ${
+            isOwner
+              ? "text-slate-950 hover:text-slate-800"
+              : "text-sky-300 hover:text-sky-200"
+          }`}
+        >
+          {part}
+        </a>
+      );
+    }
+    return <span key={`txt-${idx}`}>{part}</span>;
+  });
+}
 
 type EmployeeLiveState = {
   station: StationId;
@@ -123,9 +150,11 @@ export function OfficeTopBar({
   const openMayaTaskCount = mayaTasks.filter((t) => t.status !== "done").length;
   const scheduledReminders = mayaReminders.filter((r) => r.status === "scheduled");
   const connectedPlatformCount = integrations
-    ? Number(integrations.googleCalendar.connected) +
+    ? Number(integrations.database?.connected) +
+      Number(integrations.googleCalendar.connected) +
       Number(integrations.telegram.configured) +
       Number(integrations.whatsapp.configured) +
+      Number(integrations.threads?.connected) +
       Number(integrations.browserAutomation?.available) +
       Number(integrations.webhook.configured)
     : 0;
@@ -136,6 +165,9 @@ export function OfficeTopBar({
       | "test_telegram"
       | "test_whatsapp"
       | "test_webhook"
+      | "test_threads"
+      | "test_database"
+      | "send_proactive_checkin"
       | "disconnect_google"
       | "list_calendar"
       | "open_login_browser",
@@ -165,15 +197,21 @@ export function OfficeTopBar({
           text:
             action === "open_login_browser"
               ? data.message || "Browser login berhasil dibuka!"
-              : action === "detect_telegram"
-                ? `Chat ID Telegram terdeteksi: ${data.chatId}`
-                : action === "test_telegram"
-                  ? "Pesan tes berhasil terkirim ke Telegram kamu!"
-                  : action === "test_whatsapp"
-                    ? `Pesan tes WhatsApp terkirim ke ${data.to}`
-                    : action === "test_webhook"
-                      ? data.detail || "Webhook test berhasil!"
-                      : "Koneksi Google Calendar diputus.",
+              : action === "test_threads"
+                ? data.message || "Koneksi Meta Threads API aktif!"
+                : action === "test_database"
+                  ? data.message || "Koneksi Cloud PostgreSQL aktif!"
+                  : action === "send_proactive_checkin"
+                  ? data.message || "Check-in proaktif project terkirim ke Telegram!"
+                  : action === "detect_telegram"
+                  ? `Chat ID Telegram terdeteksi: ${data.chatId}`
+                  : action === "test_telegram"
+                    ? "Pesan tes berhasil terkirim ke Telegram kamu!"
+                    : action === "test_whatsapp"
+                      ? `Pesan tes WhatsApp terkirim ke ${data.to}`
+                      : action === "test_webhook"
+                        ? data.detail || "Webhook test berhasil!"
+                        : "Koneksi Google Calendar diputus.",
         });
       } else {
         setConnNotice({
@@ -645,28 +683,80 @@ export function OfficeTopBar({
                       )}
                     </div>
 
+                    {/* 0. Cloud Database (Neon / Supabase PostgreSQL) */}
+                    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-white">
+                          🐘 Cloud Database ({integrations?.database?.provider || "PostgreSQL"})
+                        </div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                            integrations?.database?.connected
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : integrations?.database?.configured
+                                ? "bg-rose-500/20 text-rose-200"
+                                : "bg-amber-400/20 text-amber-200"
+                          }`}
+                        >
+                          {integrations?.database?.connected
+                            ? "Cloud Sync Aktif"
+                            : integrations?.database?.configured
+                              ? "Koneksi Error"
+                              : "Mode JSON Lokal"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10.5px] text-slate-400">
+                        {integrations?.database?.connected
+                          ? "Seluruh project, task, memori, riwayat chat & koneksi tersimpan di Cloud PostgreSQL — otomatis sinkron saat pindah laptop!"
+                          : "Isi DATABASE_URL (gratis dari Neon / Supabase) di app/.env.local agar seluruh data tersinkronisasi otomatis lintas laptop."}
+                      </p>
+                      <div className="mt-2">
+                        <button
+                          type="button"
+                          disabled={connBusy !== null || !integrations?.database?.configured}
+                          onClick={() => runIntegrationAction("test_database")}
+                          className="cursor-pointer rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {connBusy === "test_database"
+                            ? "Mengecek..."
+                            : "🐘 Tes Koneksi Database"}
+                        </button>
+                      </div>
+                    </div>
+
                     {/* 2. Telegram Bot */}
                     <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="font-semibold text-white">✈️ Telegram Bot</div>
+                        <div className="font-semibold text-white">
+                          ✈️ Telegram Bot
+                          {integrations?.telegram.botUsername
+                            ? ` (@${integrations.telegram.botUsername})`
+                            : ""}
+                        </div>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
                             integrations?.telegram.configured
                               ? "bg-emerald-500/20 text-emerald-300"
-                              : integrations?.telegram.hasBotToken
-                                ? "bg-amber-400/20 text-amber-200"
-                                : "bg-slate-700/70 text-slate-300"
+                              : integrations?.telegram.tokenValid === false
+                                ? "bg-rose-500/20 text-rose-200"
+                                : integrations?.telegram.hasBotToken
+                                  ? "bg-amber-400/20 text-amber-200"
+                                  : "bg-slate-700/70 text-slate-300"
                           }`}
                         >
                           {integrations?.telegram.configured
                             ? `Aktif (ID: ${integrations.telegram.chatId})`
-                            : integrations?.telegram.hasBotToken
-                              ? "Perlu Deteksi Chat ID"
-                              : "Belum Terpasang"}
+                            : integrations?.telegram.tokenValid === false
+                              ? "Token Tidak Valid"
+                              : integrations?.telegram.hasBotToken
+                                ? "Perlu Kirim /start"
+                                : "Belum Terpasang"}
                         </span>
                       </div>
                       <p className="mt-1 text-[10.5px] text-slate-400">
-                        100% gratis! Buat bot di @BotFather, isi TELEGRAM_BOT_TOKEN di app/.env.local, kirim /start ke bot kamu, lalu klik Deteksi Chat ID.
+                        {integrations?.telegram.configured
+                          ? "Terhubung 2-arah! Hidayati juga otomatis check-in proaktif mengingatkan project & task kamu tiap 09:00, 14:00, dan 19:00 WIB."
+                          : "100% gratis! Buat bot di @BotFather, isi TELEGRAM_BOT_TOKEN di app/.env.local, kirim /start ke bot kamu, lalu klik Deteksi Chat ID."}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         <button
@@ -686,6 +776,16 @@ export function OfficeTopBar({
                           className="cursor-pointer rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           {connBusy === "test_telegram" ? "Mengirim..." : "📨 Tes Kirim"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={connBusy !== null || !integrations?.telegram.configured}
+                          onClick={() => runIntegrationAction("send_proactive_checkin")}
+                          className="cursor-pointer rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1 text-[10.5px] font-semibold text-amber-200 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {connBusy === "send_proactive_checkin"
+                            ? "Mengirim..."
+                            : "📢 Check-In Project Sekarang"}
                         </button>
                       </div>
                     </div>
@@ -765,6 +865,47 @@ export function OfficeTopBar({
                               : `🔐 Login ${site.label}`}
                           </button>
                         ))}
+                      </div>
+                    </div>
+
+                    {/* 4b. Meta Threads Graph API (Resmi + Anti-Ban Guard) */}
+                    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-white">
+                          🧵 Threads (Meta Graph API · Anti-Ban)
+                        </div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                            integrations?.threads?.connected
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : integrations?.threads?.configured
+                                ? "bg-amber-500/20 text-amber-200"
+                                : "bg-slate-700/70 text-slate-300"
+                          }`}
+                        >
+                          {integrations?.threads?.connected
+                            ? `@${integrations.threads.username || "terhubung"}`
+                            : integrations?.threads?.configured
+                              ? "Token Error"
+                              : "Belum Diisi"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10.5px] text-slate-400">
+                        {integrations?.threads?.connected
+                          ? `Kuota aman hari ini: ${integrations.threads.safety.postsToday}/${integrations.threads.safety.maxPostsPerDay} post · ${integrations.threads.safety.repliesToday}/${integrations.threads.safety.maxRepliesPerDay} reply (jeda ${integrations.threads.safety.minPostCooldownMinutes} menit).`
+                          : "Isi THREADS_ACCESS_TOKEN di app/.env.local untuk baca insight asli & publish post Threads aman via Meta API resmi (dilindungi Anti-Ban Guard)."}
+                      </p>
+                      <div className="mt-2">
+                        <button
+                          type="button"
+                          disabled={connBusy !== null || !integrations?.threads?.configured}
+                          onClick={() => runIntegrationAction("test_threads")}
+                          className="cursor-pointer rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {connBusy === "test_threads"
+                            ? "Mengecek..."
+                            : "🧵 Tes Koneksi Threads"}
+                        </button>
                       </div>
                     </div>
 
@@ -977,7 +1118,9 @@ export function OfficeTopBar({
                               : "rounded-bl-sm border border-white/10 bg-white/[0.06] text-slate-100"
                           }`}
                         >
-                          <p className="whitespace-pre-wrap">{msg.text}</p>
+                          <p className="whitespace-pre-wrap">
+                            {renderTextWithLinks(msg.text, msg.sender === "owner")}
+                          </p>
 
                           {msg.toolEvents && msg.toolEvents.length > 0 && (
                             <div className="mt-2 flex flex-wrap gap-1">
@@ -989,6 +1132,71 @@ export function OfficeTopBar({
                                   ✓ {ev}
                                 </span>
                               ))}
+                            </div>
+                          )}
+
+                          {/* Verified Task Evidences: Screenshots & Clickable Links */}
+                          {msg.evidences && msg.evidences.length > 0 && (
+                            <div className="mt-2.5 space-y-2 rounded-xl border border-sky-400/25 bg-slate-950/75 p-2.5">
+                              <div className="text-[9.5px] font-bold uppercase tracking-wider text-sky-300">
+                                📎 {language === "id" ? `Bukti Tugas (${msg.evidences.length})` : `Task Evidence (${msg.evidences.length})`}
+                              </div>
+                              <div className="space-y-1.5">
+                                {msg.evidences.map((ev) => (
+                                  <div
+                                    key={ev.id}
+                                    className="rounded-lg border border-white/10 bg-white/[0.04] p-2"
+                                  >
+                                    {ev.imageUrl && (
+                                      <a
+                                        href={ev.imageUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="mb-1.5 block overflow-hidden rounded-md border border-white/10"
+                                        title="Klik untuk buka bukti gambar ukuran penuh"
+                                      >
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={ev.imageUrl}
+                                          alt={ev.label}
+                                          className="max-h-40 w-full object-cover object-top transition hover:opacity-90"
+                                        />
+                                      </a>
+                                    )}
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-white">
+                                          <span>
+                                            {ev.type === "screenshot"
+                                              ? "📸"
+                                              : ev.type === "post"
+                                                ? "🧵"
+                                                : ev.type === "lead"
+                                                  ? "🎯"
+                                                  : "🔗"}
+                                          </span>
+                                          <span className="truncate">{ev.label}</span>
+                                        </div>
+                                        {ev.meta && (
+                                          <div className="mt-0.5 text-[9.5px] text-slate-400">
+                                            {ev.meta}
+                                          </div>
+                                        )}
+                                      </div>
+                                      {ev.url && (
+                                        <a
+                                          href={ev.url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="shrink-0 rounded-md border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-[9.5px] font-semibold text-sky-200 transition hover:bg-sky-500/25"
+                                        >
+                                          {language === "id" ? "Buka Link ↗" : "Open ↗"}
+                                        </a>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
                             </div>
                           )}
 

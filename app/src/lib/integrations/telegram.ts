@@ -17,8 +17,71 @@ export type TelegramStatus = {
   hasChatId: boolean;
   chatId?: string;
   username?: string;
+  botUsername?: string;
+  tokenValid?: boolean;
+  tokenError?: string;
   pollingActive?: boolean;
 };
+
+let cachedBotInfo: {
+  tokenHash: string;
+  expiresAt: number;
+  ok: boolean;
+  botUsername?: string;
+  error?: string;
+} | null = null;
+
+export async function verifyTelegramBotToken(): Promise<{
+  ok: boolean;
+  botUsername?: string;
+  error?: string;
+}> {
+  const token = getTelegramBotToken();
+  if (!token) return { ok: false, error: "TELEGRAM_BOT_TOKEN kosong" };
+
+  const tokenHash = `${token.slice(0, 6)}:${token.length}`;
+  if (
+    cachedBotInfo &&
+    cachedBotInfo.tokenHash === tokenHash &&
+    Date.now() < cachedBotInfo.expiresAt
+  ) {
+    return {
+      ok: cachedBotInfo.ok,
+      botUsername: cachedBotInfo.botUsername,
+      error: cachedBotInfo.error,
+    };
+  }
+
+  try {
+    const res = await fetch(telegramApiUrl(token, "getMe"), {
+      signal: AbortSignal.timeout(10000),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      description?: string;
+      result?: { username?: string };
+    };
+    const result =
+      res.ok && data.ok
+        ? { ok: true, botUsername: data.result?.username }
+        : {
+            ok: false,
+            error: data.description || `Telegram HTTP ${res.status}`,
+          };
+
+    cachedBotInfo = {
+      tokenHash,
+      expiresAt: Date.now() + 5 * 60_000,
+      ...result,
+    };
+    return result;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Gagal verifikasi bot token",
+    };
+  }
+}
 
 export function getTelegramBotToken(): string | undefined {
   const raw = process.env.TELEGRAM_BOT_TOKEN?.trim();
@@ -35,12 +98,16 @@ export async function getTelegramStatus(pollingActive = false): Promise<Telegram
   const token = getTelegramBotToken();
   const store = await readIntegrationStore();
   const chatId = process.env.TELEGRAM_OWNER_CHAT_ID?.trim() || store.telegramChatId;
+  const botCheck = token ? await verifyTelegramBotToken() : null;
   return {
-    configured: Boolean(token && chatId),
+    configured: Boolean(token && chatId && (botCheck ? botCheck.ok : true)),
     hasBotToken: Boolean(token),
     hasChatId: Boolean(chatId),
     chatId,
     username: store.telegramUsername,
+    botUsername: botCheck?.botUsername,
+    tokenValid: botCheck ? botCheck.ok : undefined,
+    tokenError: botCheck && !botCheck.ok ? botCheck.error : undefined,
     pollingActive,
   };
 }

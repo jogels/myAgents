@@ -1,5 +1,10 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import {
+  isPostgresConfigured,
+  readPgProjects,
+  syncPgProjects,
+} from "@/lib/db/postgres";
 import type { EmployeeId } from "@/lib/officeLayout";
 
 export type ProjectStatus = "planning" | "active" | "paused" | "completed";
@@ -34,62 +39,81 @@ const DATA_DIR = path.join(process.cwd(), "data");
 const PROJECTS_PATH = path.join(DATA_DIR, "projects-store.json");
 
 function createSeedProjects(): ProjectStoreData {
-  const nowIso = new Date().toISOString();
   return {
     version: 1,
-    projects: [
-      {
-        id: "proj-myagents-hq",
-        name: "MyAgents HQ — Kantor Virtual AI",
-        description:
-          "Asisten eksekutif Hidayati + 6 spesialis Marketing otomatis lintas platform.",
-        category: "product",
-        status: "active",
-        progress: 70,
-        targetDate: "Desember 2026",
-        assignedAgents: ["assistant", "threads", "instagram", "tiktok"],
-        milestones: [
-          { id: "m1", title: "Kantor 2D Isometrik & Room Chat", done: true },
-          { id: "m2", title: "Otak Hidayati + Telegram 2-Arah", done: true },
-          { id: "m3", title: "Riset Harga + Delegasi Tim Marketing", done: false },
-        ],
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      },
-    ],
-    updatedAt: nowIso,
+    projects: [],
+    updatedAt: new Date().toISOString(),
   };
 }
 
-export async function readProjectStore(): Promise<ProjectStoreData> {
+async function readLocalProjectsFile(): Promise<ProjectStoreData | null> {
   try {
     const raw = await fs.readFile(PROJECTS_PATH, "utf-8");
     const parsed = JSON.parse(raw) as Partial<ProjectStoreData>;
-    if (!parsed || !Array.isArray(parsed.projects)) {
-      return createSeedProjects();
-    }
+    if (!parsed || !Array.isArray(parsed.projects)) return null;
     return {
       version: 1,
       projects: parsed.projects,
       updatedAt: parsed.updatedAt || new Date().toISOString(),
     };
   } catch {
-    const seed = createSeedProjects();
-    await writeProjectStore(seed).catch(() => {});
-    return seed;
+    return null;
   }
 }
 
-export async function writeProjectStore(data: ProjectStoreData): Promise<void> {
+async function writeLocalProjectsFile(payload: ProjectStoreData): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true });
+  const tmpPath = `${PROJECTS_PATH}.${Date.now()}.tmp`;
+  await fs.writeFile(tmpPath, JSON.stringify(payload, null, 2), "utf-8");
+  await fs.rename(tmpPath, PROJECTS_PATH);
+}
+
+export async function readProjectStore(): Promise<ProjectStoreData> {
+  if (isPostgresConfigured()) {
+    try {
+      const rows = await readPgProjects();
+      if (rows && rows.length > 0) {
+        return {
+          version: 1,
+          projects: rows as ProjectItem[],
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      // First-time migration: if cloud DB is empty but local JSON has projects, sync them up
+      const local = await readLocalProjectsFile();
+      if (local && local.projects.length > 0) {
+        await syncPgProjects(local.projects).catch(() => {});
+        return local;
+      }
+      return createSeedProjects();
+    } catch (err) {
+      console.warn("[ProjectStore] PostgreSQL read fallback to local JSON:", err);
+    }
+  }
+
+  const local = await readLocalProjectsFile();
+  if (local) return local;
+  const seed = createSeedProjects();
+  await writeLocalProjectsFile(seed).catch(() => {});
+  return seed;
+}
+
+export async function writeProjectStore(data: ProjectStoreData): Promise<void> {
   const payload: ProjectStoreData = {
     ...data,
     version: 1,
     updatedAt: new Date().toISOString(),
   };
-  const tmpPath = `${PROJECTS_PATH}.${Date.now()}.tmp`;
-  await fs.writeFile(tmpPath, JSON.stringify(payload, null, 2), "utf-8");
-  await fs.rename(tmpPath, PROJECTS_PATH);
+
+  if (isPostgresConfigured()) {
+    try {
+      await syncPgProjects(payload.projects);
+    } catch (err) {
+      console.warn("[ProjectStore] PostgreSQL write failed, saving local copy:", err);
+    }
+  }
+
+  await writeLocalProjectsFile(payload).catch(() => {});
 }
 
 export function makeProjectId(): string {

@@ -222,7 +222,8 @@ const MAYA_TOOLS: LlmToolDefinition[] = [
   },
   {
     name: "create_project",
-    description: "Menambahkan project baru ke menu Kumpulan Project milik Boss.",
+    description:
+      "Menambahkan project baru secara otomatis ke Projects Hub milik Boss (database). Panggil langsung setiap kali Boss menceritakan atau memulai project/inisiatif/klien baru tanpa perlu menunggu Boss input manual di UI!",
     parameters: {
       type: "object",
       properties: {
@@ -240,6 +241,55 @@ const MAYA_TOOLS: LlmToolDefinition[] = [
         },
       },
       required: ["name"],
+    },
+  },
+  {
+    name: "update_project",
+    description:
+      "Memperbarui project yang sudah ada di Projects Hub (update % progres, ubah status, tambah milestone baru, atau tandai milestone selesai berdasarkan nama/ID project).",
+    parameters: {
+      type: "object",
+      properties: {
+        projectQuery: {
+          type: "string",
+          description: "ID project atau sebagian nama project yang ingin di-update",
+        },
+        status: {
+          type: "string",
+          enum: ["planning", "active", "paused", "completed"],
+        },
+        progress: {
+          type: "number",
+          description: "Persentase progres 0-100 (opsional, otomatis dihitung jika milestone diubah)",
+        },
+        targetDate: { type: "string", description: "Target waktu selesai baru" },
+        description: { type: "string", description: "Deskripsi terbaru" },
+        addMilestones: {
+          type: "array",
+          items: { type: "string" },
+          description: "Milestone baru yang ditambahkan",
+        },
+        completeMilestone: {
+          type: "string",
+          description: "ID atau sebagian judul milestone yang sudah selesai",
+        },
+      },
+      required: ["projectQuery"],
+    },
+  },
+  {
+    name: "delete_project",
+    description:
+      "Menghapus project dari Projects Hub jika Boss eksplisit meminta menghapus atau membatalkan project.",
+    parameters: {
+      type: "object",
+      properties: {
+        projectQuery: {
+          type: "string",
+          description: "ID atau sebagian nama project yang dihapus",
+        },
+      },
+      required: ["projectQuery"],
     },
   },
   {
@@ -475,7 +525,7 @@ async function buildMayaSystemPrompt(
     "2. PENGINGAT PROAKTIF: Jika Boss minta diingatkan pada jam tertentu (atau briefing pagi harian), langsung panggil `create_reminder` dengan `triggerAtIso` akurat berdasarkan waktu WIB sekarang!",
     "3. DELEGASI KE AVATAR LAIN: Jika Boss menyuruh kamu meminta Nadia/Sarah/Raka/Bima/Kira/Dion mengerjakan tugas konten/riset, LANGSUNG panggil `delegate_to_agent` agar agent tersebut benar-benar bekerja dan menghasilkan draft nyata, lalu rangkum hasilnya ke Boss!",
     "4. LONG-TERM MEMORY: Jika Boss menyebut preferensi/fakta penting (produk favorit, info bisnis, alamat, kebiasaan), simpan dengan `save_memory`.",
-    "5. PROJECT HUB: Bisa melihat (`list_projects`) & menambah project (`create_project`) yang tampil langsung di menu Projects UI.",
+    "5. PROJECT HUB OTOMATIS (MANDIRI): Setiap kali Boss menyebut project baru, bisnis baru, atau pekerjaan klien baru (baik di web maupun Telegram) yang belum ada di daftar project, LANGSUNG panggil `create_project` sendiri lengkap dengan milestone awal tanpa menunggu Boss input manual di UI! Jika Boss melaporkan progres atau menyelesaikan tahapan, langsung panggil `update_project`.",
     "6. KENDALI PENUH OWNER: Untuk aksi eksternal besar (buat jadwal Google Calendar, kirim pesan ke pihak lain, eksekusi rencana), ajukan lewat `propose_owner_action` agar muncul tombol Lakukan / Selesai (kecuali Boss eksplisit bilang 'langsung jalankan sekarang').",
     "",
     "MEMORI JANGKA PANJANG TENTANG BOSS:",
@@ -697,6 +747,17 @@ async function executeMayaTool(
     const name = String(args.name || "").trim();
     if (!name) return { ok: false, error: "name wajib diisi" };
     const projectStore = await readProjectStore();
+    const existing = projectStore.projects.find(
+      (p) => p.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (existing) {
+      return {
+        ok: true,
+        alreadyExists: true,
+        project: existing,
+        note: "Project dengan nama ini sudah ada. Gunakan update_project jika ingin memperbaruinya.",
+      };
+    }
     const validCats = new Set<ProjectCategory>([
       "business",
       "marketing",
@@ -728,8 +789,93 @@ async function executeMayaTool(
     };
     projectStore.projects.unshift(proj);
     await writeProjectStore(projectStore);
-    toolEvents.push(`Project dibuat: ${name}`);
+    toolEvents.push(`Project dibuat otomatis: ${name}`);
     return { ok: true, project: proj };
+  }
+
+  if (toolName === "update_project") {
+    const query = String(args.projectQuery || "").trim().toLowerCase();
+    if (!query) return { ok: false, error: "projectQuery wajib diisi" };
+    const projectStore = await readProjectStore();
+    const proj = projectStore.projects.find(
+      (p) => p.id.toLowerCase() === query || p.name.toLowerCase().includes(query),
+    );
+    if (!proj) {
+      return {
+        ok: false,
+        error: `Project '${args.projectQuery}' tidak ditemukan di Projects Hub.`,
+      };
+    }
+
+    if (
+      args.status === "planning" ||
+      args.status === "active" ||
+      args.status === "paused" ||
+      args.status === "completed"
+    ) {
+      proj.status = args.status;
+    }
+    if (typeof args.targetDate === "string" && args.targetDate.trim()) {
+      proj.targetDate = args.targetDate.trim();
+    }
+    if (typeof args.description === "string" && args.description.trim()) {
+      proj.description = args.description.trim();
+    }
+
+    let milestoneTouched = false;
+    if (Array.isArray(args.addMilestones)) {
+      for (const rawTitle of args.addMilestones) {
+        const title = String(rawTitle || "").trim();
+        if (!title) continue;
+        proj.milestones.push({
+          id: `ms-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          title,
+          done: false,
+        });
+        milestoneTouched = true;
+      }
+    }
+
+    if (typeof args.completeMilestone === "string" && args.completeMilestone.trim()) {
+      const mQuery = args.completeMilestone.trim().toLowerCase();
+      const targetMs = proj.milestones.find(
+        (m) => m.id.toLowerCase() === mQuery || m.title.toLowerCase().includes(mQuery),
+      );
+      if (targetMs) {
+        targetMs.done = true;
+        milestoneTouched = true;
+      }
+    }
+
+    if (milestoneTouched && proj.milestones.length > 0) {
+      const doneCount = proj.milestones.filter((m) => m.done).length;
+      proj.progress = Math.round((doneCount / proj.milestones.length) * 100);
+      if (proj.progress === 100) proj.status = "completed";
+    } else if (typeof args.progress === "number" && Number.isFinite(args.progress)) {
+      proj.progress = Math.min(100, Math.max(0, Math.round(args.progress)));
+      if (proj.progress === 100) proj.status = "completed";
+    }
+
+    proj.updatedAt = nowIso;
+    await writeProjectStore(projectStore);
+    toolEvents.push(`Project diperbarui: ${proj.name} (${proj.progress}%)`);
+    return { ok: true, project: proj };
+  }
+
+  if (toolName === "delete_project") {
+    const query = String(args.projectQuery || "").trim().toLowerCase();
+    if (!query) return { ok: false, error: "projectQuery wajib diisi" };
+    const projectStore = await readProjectStore();
+    const proj = projectStore.projects.find(
+      (p) => p.id.toLowerCase() === query || p.name.toLowerCase().includes(query),
+    );
+    if (!proj) {
+      return { ok: false, error: `Project '${args.projectQuery}' tidak ditemukan.` };
+    }
+    projectStore.projects = projectStore.projects.filter((p) => p.id !== proj.id);
+    await writeProjectStore(projectStore);
+    toolEvents.push(`Project dihapus: ${proj.name}`);
+    return { ok: true, deleted: proj.name };
   }
 
   if (toolName === "delegate_to_agent") {

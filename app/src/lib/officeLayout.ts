@@ -199,16 +199,16 @@ export const EMPLOYEES: EmployeeConfig[] = [
     cabinetSpot: [-10.1, 0, -3.5],
     routineOffsetMs: 5000,
     updateSummaryId:
-      "Halo Boss! Seluruh 6 tim Marketing sedang aktif mengerjakan konten. Divisi Sales saat ini masih kosong dan siap ditambahkan kapan saja.",
+      "Halo Boss! Seluruh tim siap menerima instruksi nyata. Belum ada data dummy — semua progres tercatat dari aktivitas asli.",
     updateSummaryEn:
-      "Hi Boss! All 6 Marketing content specialists are active. The Sales division is currently empty and ready whenever you want to add agents.",
-    proposalId: "Kirim ringkasan jadwal harian & minta seluruh tim Marketing setor 4 draft konten ke meja Owner.",
-    proposalEn: "Send daily digest & request all 4 pending content drafts from the Marketing team.",
+      "Hi Boss! The team is standing by for real tasks. All metrics reflect live activity only.",
+    proposalId: "Belum ada pengajuan aktif. Beri instruksi di Room Chat untuk memulai.",
+    proposalEn: "No active proposal yet. Send an instruction in Room Chat to begin.",
     metrics: [
-      { labelId: "Tim Marketing", labelEn: "Marketing Team", value: "6 Aktif", colorClass: "text-emerald-300" },
-      { labelId: "Tim Sales", labelEn: "Sales Team", value: "0 (Kosong)", colorClass: "text-slate-400" },
-      { labelId: "Approval Konten", labelEn: "Pending Review", value: "4 Draft", colorClass: "text-sky-300" },
-      { labelId: "Prioritas", labelEn: "Top Focus", value: "Threads & IG", colorClass: "text-amber-300" },
+      { labelId: "Tim Marketing", labelEn: "Marketing Team", value: "6 Standby", colorClass: "text-emerald-300" },
+      { labelId: "Project Aktif", labelEn: "Projects", value: "0 Project", colorClass: "text-amber-300" },
+      { labelId: "Task Terbuka", labelEn: "Open Tasks", value: "0 Task", colorClass: "text-sky-300" },
+      { labelId: "Pengingat", labelEn: "Reminders", value: "0 Aktif", colorClass: "text-slate-300" },
     ],
   },
   {
@@ -231,16 +231,16 @@ export const EMPLOYEES: EmployeeConfig[] = [
     cabinetSpot: [-10.1, 0, -6.0],
     routineOffsetMs: 14000,
     updateSummaryId:
-      "Update Threads Boss! Fokus penuh di Threads hari ini: 6 utas storytelling terjadwal, 48 balasan aktif, dan 9 DM prospek masuk.",
+      "Halo Boss! Nadia (Threads Specialist) siap kerja nyata: riset tren & algoritma Threads sesuai project kamu, cari prospek/klien potensial, dan kirim bukti link + screenshot untuk setiap tugas.",
     updateSummaryEn:
-      "Threads update Boss! Full focus on Threads today: 6 storytelling threads queued, 48 active replies, and 9 inbound prospect DMs.",
-    proposalId: "Publish 6 utas storytelling Threads hari ini & follow-up 9 DM prospek yang masuk.",
-    proposalEn: "Publish today's 6 Threads storytelling posts & follow up on all 9 inbound DMs.",
+      "Hi Boss! Nadia (Threads Specialist) is ready for real tasks: live Threads trend & algorithm research, lead discovery, and verified link + screenshot evidence for every task.",
+    proposalId: "Belum ada pengajuan publish. Minta Nadia riset tren, cari prospek, atau susun draft post di Room Chat.",
+    proposalEn: "No publish proposal yet. Ask Nadia to research trends, hunt leads, or draft a post in Room Chat.",
     metrics: [
-      { labelId: "Utas Hari Ini", labelEn: "Threads Posted", value: "6 Utas", colorClass: "text-slate-100" },
-      { labelId: "Balasan & Diskusi", labelEn: "Active Replies", value: "48", colorClass: "text-emerald-300" },
-      { labelId: "Impresi 24 Jam", labelEn: "24h Views", value: "31.4K", colorClass: "text-sky-300" },
-      { labelId: "Lead dari Threads", labelEn: "Threads Leads", value: "+9 DM", colorClass: "text-amber-300" },
+      { labelId: "Post Terpublikasi", labelEn: "Published Posts", value: "0", colorClass: "text-slate-200" },
+      { labelId: "Prospek Ditemukan", labelEn: "Leads Found", value: "0", colorClass: "text-amber-300" },
+      { labelId: "Bukti Link/Gambar", labelEn: "Evidences", value: "0", colorClass: "text-sky-300" },
+      { labelId: "Status API", labelEn: "API Status", value: "Cek Koneksi", colorClass: "text-slate-400" },
     ],
   },
   {
@@ -263,16 +263,16 @@ export const EMPLOYEES: EmployeeConfig[] = [
     cabinetSpot: [-10.1, 0, -3.8],
     routineOffsetMs: 24000,
     updateSummaryId:
-      "Update Instagram Boss! 2 Reels + 1 Carousel edukasi produk sudah siap tayang, engagement rate naik ke 6.4% minggu ini.",
+      "Halo Boss! Sarah (Instagram Specialist) standby. Beri brief produk atau project untuk riset tren Reels/Carousel & draft konten nyata beserta link sumber.",
     updateSummaryEn:
-      "Instagram update Boss! 2 Reels + 1 product carousel ready to publish, and engagement rate climbed to 6.4% this week.",
-    proposalId: "Tayangkan 2 Reels + 1 Carousel produk hari ini & balas 14 DM prospek Instagram.",
-    proposalEn: "Publish 2 Reels + 1 product carousel today & reply to 14 Instagram prospect DMs.",
+      "Hi Boss! Sarah (Instagram Specialist) is standing by for live Reels/Carousel research and drafts with source links.",
+    proposalId: "Belum ada pengajuan aktif. Beri tugas ke Sarah di Room Chat.",
+    proposalEn: "No active proposal yet. Assign a task to Sarah in Room Chat.",
     metrics: [
-      { labelId: "Reels & Carousel", labelEn: "Reels & Posts", value: "3 Siap", colorClass: "text-pink-300" },
-      { labelId: "Jangkauan", labelEn: "Reach", value: "54.2K", colorClass: "text-sky-300" },
-      { labelId: "Engagement", labelEn: "Engagement", value: "6.4%", colorClass: "text-emerald-300" },
-      { labelId: "DM Prospek", labelEn: "Lead DMs", value: "+14", colorClass: "text-amber-300" },
+      { labelId: "Task Selesai", labelEn: "Tasks Done", value: "0", colorClass: "text-pink-300" },
+      { labelId: "Bukti Sumber", labelEn: "Evidences", value: "0", colorClass: "text-sky-300" },
+      { labelId: "Prospek", labelEn: "Leads", value: "0", colorClass: "text-amber-300" },
+      { labelId: "Status", labelEn: "Status", value: "Standby", colorClass: "text-slate-400" },
     ],
   },
   {
@@ -295,16 +295,16 @@ export const EMPLOYEES: EmployeeConfig[] = [
     cabinetSpot: [-10.1, 0, -2.5],
     routineOffsetMs: 34000,
     updateSummaryId:
-      "Update Reddit Boss! Saya aktif riset pain-point di 5 subreddit target, 12 komentar value-first naik ke top thread, dan 6 klik organik ke landing page.",
+      "Halo Boss! Raka (Reddit Specialist) standby. Siap riset diskusi subreddit nyata & mencari pain-point atau calon klien lengkap dengan link thread asli.",
     updateSummaryEn:
-      "Reddit update Boss! Tracking pain points across 5 target subreddits, 12 value-first comments trending, and 6 organic landing page clicks.",
-    proposalId: "Lanjutkan 12 komentar value-first di 5 subreddit niche & rangkum insight pain-point audiens.",
-    proposalEn: "Post 12 value-first replies across 5 niche subreddits & compile audience pain-point insights.",
+      "Hi Boss! Raka (Reddit Specialist) is standing by for real subreddit research and lead discovery with direct links.",
+    proposalId: "Belum ada pengajuan aktif. Beri tugas ke Raka di Room Chat.",
+    proposalEn: "No active proposal yet. Assign a task to Raka in Room Chat.",
     metrics: [
-      { labelId: "Subreddit Aktif", labelEn: "Subreddits", value: "5 Niche", colorClass: "text-orange-300" },
-      { labelId: "Komentar Value", labelEn: "Top Comments", value: "12 Post", colorClass: "text-emerald-300" },
-      { labelId: "Upvotes", labelEn: "Upvotes", value: "+340", colorClass: "text-sky-300" },
-      { labelId: "Traffic Organik", labelEn: "Organic Clicks", value: "126", colorClass: "text-amber-300" },
+      { labelId: "Task Selesai", labelEn: "Tasks Done", value: "0", colorClass: "text-orange-300" },
+      { labelId: "Bukti Sumber", labelEn: "Evidences", value: "0", colorClass: "text-sky-300" },
+      { labelId: "Prospek", labelEn: "Leads", value: "0", colorClass: "text-amber-300" },
+      { labelId: "Status", labelEn: "Status", value: "Standby", colorClass: "text-slate-400" },
     ],
   },
   {
@@ -327,16 +327,16 @@ export const EMPLOYEES: EmployeeConfig[] = [
     cabinetSpot: [-10.1, 0, -1.2],
     routineOffsetMs: 44000,
     updateSummaryId:
-      "Update Facebook Boss! 3 grup komunitas aktif dimoderasi, 2 materi copywriting FB Page siap publish, dan 11 leads masuk via Messenger.",
+      "Halo Boss! Bima (Facebook Specialist) standby. Siap riset komunitas FB & menyusun copywriting sesuai project aktif kamu.",
     updateSummaryEn:
-      "Facebook update Boss! 3 community groups engaged, 2 FB Page posts queued, and 11 qualified leads came in via Messenger.",
-    proposalId: "Publish 2 materi copywriting FB Page & kirim follow-up ke 11 leads di Messenger.",
-    proposalEn: "Publish 2 FB Page copy posts & send follow-ups to 11 Messenger leads.",
+      "Hi Boss! Bima (Facebook Specialist) is standing by for real community research and copywriting.",
+    proposalId: "Belum ada pengajuan aktif. Beri tugas ke Bima di Room Chat.",
+    proposalEn: "No active proposal yet. Assign a task to Bima in Room Chat.",
     metrics: [
-      { labelId: "Grup & Page", labelEn: "Groups & Page", value: "3 Aktif", colorClass: "text-blue-300" },
-      { labelId: "Leads Messenger", labelEn: "Messenger Leads", value: "+11", colorClass: "text-emerald-300" },
-      { labelId: "Share Organik", labelEn: "Shares", value: "84", colorClass: "text-sky-300" },
-      { labelId: "CTR Post", labelEn: "Post CTR", value: "3.9%", colorClass: "text-amber-300" },
+      { labelId: "Task Selesai", labelEn: "Tasks Done", value: "0", colorClass: "text-blue-300" },
+      { labelId: "Bukti Sumber", labelEn: "Evidences", value: "0", colorClass: "text-sky-300" },
+      { labelId: "Prospek", labelEn: "Leads", value: "0", colorClass: "text-amber-300" },
+      { labelId: "Status", labelEn: "Status", value: "Standby", colorClass: "text-slate-400" },
     ],
   },
   {
@@ -359,16 +359,16 @@ export const EMPLOYEES: EmployeeConfig[] = [
     cabinetSpot: [-10.1, 0, -4.8],
     routineOffsetMs: 54000,
     updateSummaryId:
-      "Update TikTok Boss! 4 skrip hook pendek tren minggu ini sudah jadi, 1 video tembus 42K views dan bawa 18 klik link bio.",
+      "Halo Boss! Kira (TikTok Specialist) standby. Siap riset tren video pendek nyata & menyusun skrip hook sesuai niche kamu.",
     updateSummaryEn:
-      "TikTok update Boss! 4 trending short hook scripts drafted, 1 video hit 42K views driving 18 bio link clicks.",
-    proposalId: "Produksi & jadwalkan 4 video pendek TikTok dengan hook tren minggu ini + CTA link bio.",
-    proposalEn: "Produce & schedule 4 short TikTok videos with this week's trending hooks + bio CTA.",
+      "Hi Boss! Kira (TikTok Specialist) is standing by for live short-video trend research and hook scripts.",
+    proposalId: "Belum ada pengajuan aktif. Beri tugas ke Kira di Room Chat.",
+    proposalEn: "No active proposal yet. Assign a task to Kira in Room Chat.",
     metrics: [
-      { labelId: "Skrip & Hook", labelEn: "Scripts Ready", value: "4 Video", colorClass: "text-teal-300" },
-      { labelId: "Views Tertinggi", labelEn: "Top Views", value: "42.8K", colorClass: "text-sky-300" },
-      { labelId: "Watch Time", labelEn: "Avg Watch", value: "74%", colorClass: "text-emerald-300" },
-      { labelId: "Klik Bio", labelEn: "Bio Clicks", value: "+18", colorClass: "text-amber-300" },
+      { labelId: "Task Selesai", labelEn: "Tasks Done", value: "0", colorClass: "text-teal-300" },
+      { labelId: "Bukti Sumber", labelEn: "Evidences", value: "0", colorClass: "text-sky-300" },
+      { labelId: "Prospek", labelEn: "Leads", value: "0", colorClass: "text-amber-300" },
+      { labelId: "Status", labelEn: "Status", value: "Standby", colorClass: "text-slate-400" },
     ],
   },
   {
@@ -391,16 +391,16 @@ export const EMPLOYEES: EmployeeConfig[] = [
     cabinetSpot: [-10.1, 0, -1.8],
     routineOffsetMs: 64000,
     updateSummaryId:
-      "Update YouTube Boss! Outline video long-form demo produk & 3 YouTube Shorts sudah siap produksi, CTR thumbnail naik ke 7.1%.",
+      "Halo Boss! Dion (YouTube Specialist) standby. Siap riset topik video & menyusun outline long-form / Shorts berdasarkan data riset nyata.",
     updateSummaryEn:
-      "YouTube update Boss! Long-form product walkthrough outline & 3 YouTube Shorts are ready for production, thumbnail CTR is up to 7.1%.",
-    proposalId: "Finalisasi skrip video demo long-form & jadwalkan upload 3 YouTube Shorts baru.",
-    proposalEn: "Finalize long-form demo script & schedule 3 new YouTube Shorts uploads.",
+      "Hi Boss! Dion (YouTube Specialist) is standing by for real topic research and video/Shorts scripts.",
+    proposalId: "Belum ada pengajuan aktif. Beri tugas ke Dion di Room Chat.",
+    proposalEn: "No active proposal yet. Assign a task to Dion in Room Chat.",
     metrics: [
-      { labelId: "Long-Form & Shorts", labelEn: "Videos Queued", value: "1 + 3", colorClass: "text-red-300" },
-      { labelId: "Thumbnail CTR", labelEn: "Thumbnail CTR", value: "7.1%", colorClass: "text-emerald-300" },
-      { labelId: "Retensi", labelEn: "Retention", value: "58%", colorClass: "text-sky-300" },
-      { labelId: "Subscriber Baru", labelEn: "New Subs", value: "+215", colorClass: "text-amber-300" },
+      { labelId: "Task Selesai", labelEn: "Tasks Done", value: "0", colorClass: "text-red-300" },
+      { labelId: "Bukti Sumber", labelEn: "Evidences", value: "0", colorClass: "text-sky-300" },
+      { labelId: "Prospek", labelEn: "Leads", value: "0", colorClass: "text-amber-300" },
+      { labelId: "Status", labelEn: "Status", value: "Standby", colorClass: "text-slate-400" },
     ],
   },
 ];
