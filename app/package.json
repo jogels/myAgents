@@ -11,6 +11,7 @@
     "env:unlock": "node scripts/env-vault.mjs unlock"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@pixiv/three-vrm": "^3.6.0",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
