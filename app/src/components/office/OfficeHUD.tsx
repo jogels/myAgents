@@ -142,6 +142,14 @@ export function OfficeTopBar({
   >([]);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = chatInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+  }, [draft]);
 
   const emp = EMPLOYEE_MAP[selectedEmployeeId] ?? EMPLOYEES[0];
   const isMayaSelected = selectedEmployeeId === "assistant";
@@ -269,14 +277,18 @@ export function OfficeTopBar({
     return language === "id" ? meta.statusId : meta.statusEn;
   };
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
+  const submitDraft = () => {
     const trimmed = draft.trim();
     if (!trimmed) return;
     if (isSelectedThinking) return;
     if (isMayaSelected && mayaTab !== "chat") setMayaTab("chat");
     onSendMessage(selectedEmployeeId, trimmed);
     setDraft("");
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    submitDraft();
   };
 
   const executiveList = EMPLOYEES.filter((e) => e.division === "Executive");
@@ -310,22 +322,25 @@ export function OfficeTopBar({
           />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-1">
-            <span className="truncate text-xs font-semibold text-white">
-              {member.name}
-            </span>
-            <div className="flex items-center gap-1">
-              <span className={`truncate text-[9.5px] ${roleColorClass}`}>
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 text-xs font-semibold text-white">
+                {member.name}
+              </span>
+              <span
+                className={`truncate rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] font-medium ${roleColorClass}`}
+                title={member.role}
+              >
                 {compactRole}
               </span>
-              {pendingCount > 0 && (
-                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
-                  {pendingCount}
-                </span>
-              )}
             </div>
+            {pendingCount > 0 && (
+              <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
+                {pendingCount}
+              </span>
+            )}
           </div>
-          <div className="truncate text-[10px] text-slate-400">
+          <div className="mt-0.5 truncate text-[10px] text-slate-400">
             {lastMsg ? lastMsg.text : getLiveStatusText(member.id)}
           </div>
         </div>
@@ -431,9 +446,9 @@ export function OfficeTopBar({
 
           {/* RIGHT-ALIGNED DROPDOWN: TEAM ROOM LIST + LIVE PROPOSAL CHAT */}
           {menuOpen && (
-            <div className="absolute right-0 top-full mt-2 flex w-[min(95vw,710px)] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0e1524]/98 shadow-2xl backdrop-blur-xl sm:h-[490px] sm:flex-row">
+            <div className="absolute right-0 top-full mt-2 flex w-[min(95vw,750px)] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0e1524]/98 shadow-2xl backdrop-blur-xl sm:h-[500px] sm:flex-row">
               {/* Left Column: Chat-Room-Style Team List (Executive, Marketing, Sales) */}
-              <div className="flex w-full shrink-0 flex-col border-b border-white/10 bg-[#0a0f1a] sm:w-[250px] sm:border-b-0 sm:border-r">
+              <div className="flex w-full shrink-0 flex-col border-b border-white/10 bg-[#0a0f1a] sm:w-[275px] sm:border-b-0 sm:border-r">
                 <div className="flex items-center justify-between border-b border-white/10 px-3 py-2.5">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
                     {language === "id" ? "Room Chat Tim" : "Team Chat Rooms"}
@@ -471,11 +486,7 @@ export function OfficeTopBar({
                     <span className="text-slate-500">{marketingList.length}</span>
                   </div>
                   {marketingList.map((m) =>
-                    renderMemberButton(
-                      m,
-                      "text-slate-400",
-                      m.role.replace(" Specialist", ""),
-                    ),
+                    renderMemberButton(m, "text-emerald-200/90", m.role),
                   )}
 
                   {/* 3. Sales Division (empty) */}
@@ -505,7 +516,9 @@ export function OfficeTopBar({
                     <div className="flex items-center gap-1.5 text-xs font-bold text-white">
                       <span>{emp.icon}</span>
                       <span>{emp.name}</span>
-                      <span className="font-normal text-slate-400">· {emp.role}</span>
+                      <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
+                        {emp.role}
+                      </span>
                     </div>
                     <div className="truncate text-[10px] text-emerald-300/90">
                       {getLiveStatusText(selectedEmployeeId)}
@@ -1270,7 +1283,10 @@ export function OfficeTopBar({
                         </div>
                         <span className="mt-0.5 flex items-center gap-1.5 px-1 text-[9px] text-slate-500">
                           <span>
-                            {msg.sender === "owner" ? "Owner" : emp.name} · {msg.time}
+                            {msg.sender === "owner"
+                              ? "Owner"
+                              : `${emp.name} · ${emp.role}`}{" "}
+                            · {msg.time}
                           </span>
                           {msg.provider && (
                             <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[8.5px] text-slate-400">
@@ -1304,28 +1320,39 @@ export function OfficeTopBar({
                 {/* Chat Input */}
                 <form
                   onSubmit={handleSubmit}
-                  className="flex items-center gap-2 border-t border-white/10 bg-[#0a0f1a] p-2.5"
+                  className="flex items-end gap-2 border-t border-white/10 bg-[#0a0f1a] p-2.5"
                 >
-                  <input
-                    type="text"
+                  <textarea
+                    ref={chatInputRef}
+                    rows={1}
                     value={draft}
                     disabled={isSelectedThinking}
                     onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        submitDraft();
+                      }
+                    }}
                     placeholder={
                       isMayaSelected
                         ? language === "id"
-                          ? "Chat Hidayati: bandingkan harga, pengingat, delegasi tim..."
-                          : "Ask Hidayati to research prices, set reminders, delegate..."
+                          ? "Chat Hidayati... (Shift+Enter baris baru)"
+                          : "Ask Hidayati... (Shift+Enter for new line)"
                         : language === "id"
-                          ? `Beri tugas nyata ke ${emp.name} (${emp.role})...`
-                          : `Assign live AI task to ${emp.name}...`
+                          ? `Beri tugas ke ${emp.name}... (Shift+Enter baris baru)`
+                          : `Assign task to ${emp.name}... (Shift+Enter for new line)`
                     }
-                    className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.05] px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-400/60 disabled:opacity-50"
+                    className="max-h-28 min-h-[32px] min-w-0 flex-1 resize-none overflow-y-auto rounded-xl border border-white/12 bg-white/[0.05] px-3 py-1.5 text-xs leading-relaxed text-white placeholder-slate-500 outline-none focus:border-emerald-400/60 disabled:opacity-50"
                   />
                   <button
                     type="submit"
                     disabled={isSelectedThinking}
-                    className="cursor-pointer rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="shrink-0 cursor-pointer rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isSelectedThinking
                       ? "..."
