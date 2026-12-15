@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "setup:video": "npm install --prefix ../video-engine && node ../video-engine/setup-tts.mjs",
+    "setup:all": "npm install && npm run setup:video",
     "env:lock": "node scripts/env-vault.mjs lock",
     "env:unlock": "node scripts/env-vault.mjs unlock"
   },

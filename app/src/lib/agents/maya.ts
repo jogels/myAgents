@@ -50,6 +50,16 @@ import {
   readProjectStore,
   writeProjectStore,
 } from "@/lib/store/projectStore";
+import {
+  ChannelPlatform,
+  computeDailyChannelMatrix,
+  ContentEngine,
+  makeChannelId,
+  makeJobId,
+  readStudioStore,
+  WorkspaceId,
+  writeStudioStore,
+} from "@/lib/store/studioStore";
 import { readTeamStore, SPECIALIST_IDS } from "@/lib/store/teamStore";
 import { browsePageWithAutomation } from "@/lib/tools/browserAutomation";
 import {
@@ -293,6 +303,74 @@ const MAYA_TOOLS: LlmToolDefinition[] = [
     },
   },
   {
+    name: "list_studio_status",
+    description:
+      "Melihat seluruh daftar akun/channel di Studio Control Tower (Personal, Clipper Network, Animation Code-to-Video), target tayang harian, dan antrean video/konten yang menunggu review.",
+    parameters: {
+      type: "object",
+      properties: {
+        workspace: {
+          type: "string",
+          enum: ["all", "personal", "clipper", "animation"],
+        },
+      },
+    },
+  },
+  {
+    name: "create_studio_channel",
+    description:
+      "Mendaftarkan akun/channel baru ke Studio Control Tower (misal akun Clipper TikTok/Shorts atau akun Animasi Code-to-Video) lengkap dengan isolasi anti-ban mode warm-up.",
+    parameters: {
+      type: "object",
+      properties: {
+        workspace: {
+          type: "string",
+          enum: ["personal", "clipper", "animation"],
+        },
+        name: { type: "string", description: "Nama akun/channel" },
+        handle: { type: "string", description: "Username/handle misal @cliptech.id" },
+        platform: {
+          type: "string",
+          enum: ["tiktok", "youtube", "instagram", "threads", "facebook"],
+        },
+        niche: { type: "string", description: "Niche/topik utama akun" },
+        engine: {
+          type: "string",
+          enum: ["remotion_code2video", "clipper_ffmpeg", "manual"],
+        },
+        templateId: { type: "string", description: "Nama template video (opsional)" },
+        targetPostsPerDay: { type: "number", description: "Target post harian (1-6)" },
+        warmupMode: {
+          type: "boolean",
+          description: "Mode warm-up anti-ban maks 1 post/hari (default true)",
+        },
+      },
+      required: ["workspace", "name", "platform"],
+    },
+  },
+  {
+    name: "create_studio_job",
+    description:
+      "Membuat job konten/video baru di pipeline Studio (Clipper atau Code-to-Video Animasi) untuk salah satu akun/channel yang sudah terdaftar.",
+    parameters: {
+      type: "object",
+      properties: {
+        channelQuery: {
+          type: "string",
+          description: "ID, nama, atau handle channel target",
+        },
+        title: { type: "string", description: "Judul konten/video" },
+        hook: { type: "string", description: "Hook 3 detik pertama" },
+        script: { type: "string", description: "Naskah voiceover/konten" },
+        sourceUrl: {
+          type: "string",
+          description: "URL video sumber (khusus akun Clipper, opsional)",
+        },
+      },
+      required: ["channelQuery", "title"],
+    },
+  },
+  {
     name: "delegate_to_agent",
     description:
       "MENYURUH avatar/agent divisi Marketing lain bekerja secara nyata! Agent tersebut akan langsung menjalankan AI-nya, membuat draft nyata di Room Chat-nya, dan melaporkan hasilnya kembali ke kamu.",
@@ -451,7 +529,21 @@ async function buildMayaSystemPrompt(
       .format(nowDate)
       .replace(" ", "T") + "+07:00";
 
-  const projectStore = await readProjectStore();
+  const [projectStore, studioStore] = await Promise.all([
+    readProjectStore(),
+    readStudioStore(),
+  ]);
+  const studioMatrix = computeDailyChannelMatrix(studioStore);
+  const studioSummary =
+    studioStore.channels.length > 0
+      ? studioStore.channels
+          .slice(0, 10)
+          .map((c) => {
+            const m = studioMatrix[c.id];
+            return `- [${c.workspace}/${c.platform}/${c.engine}] ${c.name} (${c.handle || "-"}) · hari ini ${m?.publishedToday ?? 0}/${m?.targetPostsPerDay ?? c.targetPostsPerDay} · antrean ${m?.inQueue ?? 0} · review ${m?.inReview ?? 0}`;
+          })
+          .join("\n")
+      : "- Belum ada akun Clipper/Animasi terdaftar di Studio Control Tower.";
   const activePlans = store.plans.filter((p) => p.status !== "completed");
   const openTasks = store.tasks.filter((t) => t.status !== "done");
   const activeReminders = store.reminders.filter((r) => r.status === "scheduled");
@@ -526,13 +618,17 @@ async function buildMayaSystemPrompt(
     "3. DELEGASI KE AVATAR LAIN: Jika Boss menyuruh kamu meminta Nadia/Sarah/Raka/Bima/Kira/Dion mengerjakan tugas konten/riset, LANGSUNG panggil `delegate_to_agent` agar agent tersebut benar-benar bekerja dan menghasilkan draft nyata, lalu rangkum hasilnya ke Boss!",
     "4. LONG-TERM MEMORY: Jika Boss menyebut preferensi/fakta penting (produk favorit, info bisnis, alamat, kebiasaan), simpan dengan `save_memory`.",
     "5. PROJECT HUB OTOMATIS (MANDIRI): Setiap kali Boss menyebut project baru, bisnis baru, atau pekerjaan klien baru (baik di web maupun Telegram) yang belum ada di daftar project, LANGSUNG panggil `create_project` sendiri lengkap dengan milestone awal tanpa menunggu Boss input manual di UI! Jika Boss melaporkan progres atau menyelesaikan tahapan, langsung panggil `update_project`.",
-    "6. KENDALI PENUH OWNER: Untuk aksi eksternal besar (buat jadwal Google Calendar, kirim pesan ke pihak lain, eksekusi rencana), ajukan lewat `propose_owner_action` agar muncul tombol Lakukan / Selesai (kecuali Boss eksplisit bilang 'langsung jalankan sekarang').",
+    "6. EXECUTIVE PRODUCER STUDIO (MULTI-AKUN CLIPPER & CODE-TO-VIDEO): Gunakan `list_studio_status`, `create_studio_channel`, dan `create_studio_job` untuk mengelola banyak akun Clipper, Animasi Code-to-Video, dan Personal secara terpisah dengan isolasi anti-ban mode warm-up.",
+    "7. KENDALI PENUH OWNER: Untuk aksi eksternal besar (buat jadwal Google Calendar, kirim pesan ke pihak lain, eksekusi rencana), ajukan lewat `propose_owner_action` agar muncul tombol Lakukan / Selesai (kecuali Boss eksplisit bilang 'langsung jalankan sekarang').",
     "",
     "MEMORI JANGKA PANJANG TENTANG BOSS:",
     memoriesSummary,
     "",
     `KUMPULAN PROJECT AKTIF (${projectStore.projects.length}):`,
     projectsSummary,
+    "",
+    `STUDIO CONTROL TOWER — MULTI-AKUN (${studioStore.channels.length} AKUN, ${studioStore.jobs.length} JOB):`,
+    studioSummary,
     "",
     `PENGINGAT OTOMATIS TERJADWAL (${activeReminders.length}):`,
     remindersSummary,
@@ -876,6 +972,133 @@ async function executeMayaTool(
     await writeProjectStore(projectStore);
     toolEvents.push(`Project dihapus: ${proj.name}`);
     return { ok: true, deleted: proj.name };
+  }
+
+  if (toolName === "list_studio_status") {
+    const studioStore = await readStudioStore();
+    const ws = String(args.workspace || "all");
+    const channels =
+      ws === "personal" || ws === "clipper" || ws === "animation"
+        ? studioStore.channels.filter((c) => c.workspace === ws)
+        : studioStore.channels;
+    const matrix = computeDailyChannelMatrix(studioStore);
+    return {
+      ok: true,
+      totalChannels: channels.length,
+      totalJobs: studioStore.jobs.length,
+      channels: channels.map((c) => ({ ...c, daily: matrix[c.id] })),
+      recentJobs: studioStore.jobs.slice(0, 10),
+    };
+  }
+
+  if (toolName === "create_studio_channel") {
+    const name = String(args.name || "").trim();
+    if (!name) return { ok: false, error: "name wajib diisi" };
+    const studioStore = await readStudioStore();
+    const workspace: WorkspaceId =
+      args.workspace === "personal" ||
+      args.workspace === "clipper" ||
+      args.workspace === "animation"
+        ? args.workspace
+        : "clipper";
+    const platform: ChannelPlatform =
+      args.platform === "tiktok" ||
+      args.platform === "youtube" ||
+      args.platform === "instagram" ||
+      args.platform === "threads" ||
+      args.platform === "facebook"
+        ? args.platform
+        : "tiktok";
+    const defaultEngine: ContentEngine =
+      workspace === "animation"
+        ? "remotion_code2video"
+        : workspace === "clipper"
+          ? "clipper_ffmpeg"
+          : "manual";
+    const engine: ContentEngine =
+      args.engine === "remotion_code2video" ||
+      args.engine === "clipper_ffmpeg" ||
+      args.engine === "manual"
+        ? args.engine
+        : defaultEngine;
+    const warmupMode = args.warmupMode !== false;
+
+    const channel = {
+      id: makeChannelId(),
+      workspace,
+      name,
+      handle: String(args.handle || "").trim(),
+      platform,
+      niche: String(args.niche || "").trim(),
+      engine,
+      templateId:
+        String(args.templateId || "").trim() ||
+        (engine === "remotion_code2video"
+          ? "anim-explainer-9x16"
+          : engine === "clipper_ffmpeg"
+            ? "clipper-karaoke-9x16"
+            : "standard-post"),
+      brandColor:
+        workspace === "animation"
+          ? "#a855f7"
+          : workspace === "clipper"
+            ? "#38bdf8"
+            : "#f59e0b",
+      targetPostsPerDay: Math.min(Math.max(Number(args.targetPostsPerDay) || 1, 1), 6),
+      warmupMode,
+      status: (warmupMode ? "warmup" : "active") as "warmup" | "active",
+      notes: "",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    studioStore.channels.unshift(channel);
+    await writeStudioStore(studioStore);
+    toolEvents.push(`Channel Studio ditambahkan: ${name} (${workspace}/${platform})`);
+    return { ok: true, channel };
+  }
+
+  if (toolName === "create_studio_job") {
+    const chQuery = String(args.channelQuery || "").trim().toLowerCase();
+    const title = String(args.title || "").trim();
+    if (!chQuery || !title) {
+      return { ok: false, error: "channelQuery dan title wajib diisi" };
+    }
+    const studioStore = await readStudioStore();
+    const ch = studioStore.channels.find(
+      (c) =>
+        c.id.toLowerCase() === chQuery ||
+        c.name.toLowerCase().includes(chQuery) ||
+        c.handle.toLowerCase().includes(chQuery),
+    );
+    if (!ch) {
+      return {
+        ok: false,
+        error: `Channel '${args.channelQuery}' belum terdaftar di Studio Control Tower.`,
+      };
+    }
+
+    const hook = String(args.hook || "").trim();
+    const script = String(args.script || "").trim();
+    const job = {
+      id: makeJobId(),
+      channelId: ch.id,
+      workspace: ch.workspace,
+      title,
+      hook,
+      script,
+      engine: ch.engine,
+      status: (script ? "scripted" : "idea") as "scripted" | "idea",
+      sourceUrl: args.sourceUrl ? String(args.sourceUrl).trim() : undefined,
+      notes: "Dibuat oleh Hidayati",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    studioStore.jobs.unshift(job);
+    await writeStudioStore(studioStore);
+    toolEvents.push(`Job Studio dibuat: ${title} (${ch.name})`);
+    return { ok: true, job, channel: ch.name };
   }
 
   if (toolName === "delegate_to_agent") {

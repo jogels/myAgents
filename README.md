@@ -20,7 +20,12 @@ Aplikasi **Kantor Virtual AI** berbasis **Next.js 16 (App Router + Turbopack) + 
   - Polling lokal 2-arah tanpa ngrok + check-in proaktif otomatis mengingatkan project & task pada jam WIB terjadwal (default `09:00`, `14:00`, `19:00` WIB).
 - **Cloud Database Sync (Neon PostgreSQL HTTPS)** (`app/src/lib/db/postgres.ts`):
   - Otomatis memakai **`@neondatabase/serverless` via HTTPS (port 443)** untuk Neon (tembus Wi-Fi kantor/kafe yang memblokir port TCP `5432`), `pg` untuk PostgreSQL lain, dan fallback lokal ke `app/data/*.json` bila `DATABASE_URL` kosong.
-  - Tabel (`myagents_projects` & `myagents_kv_store`) dibuat otomatis saat pertama kali terkoneksi, plus auto-migrasi dari data JSON lokal.
+  - Tabel (`myagents_projects`, `myagents_kv_store`, `myagents_channels`, `myagents_content_jobs`) dibuat otomatis saat pertama kali terkoneksi, plus auto-migrasi dari data JSON lokal.
+- **Studio Control Tower (Multi-Channel Personal / Clipper / Animation)** (`app/src/components/office/StudioControlTower.tsx`, `app/src/app/api/studio/route.ts`):
+  - Kelola banyak akun lintas niche & platform dalam 1 panel (filter per workspace & per channel dengan warna brand, mode **🛡️ 1 hari 1 post** anti-shadowban untuk akun baru, pipeline konten, serta kolom **✏️ Prompt Ulang / Revisi** langsung di tiap kartu video).
+- **Remotion Code-to-Video Engine + Voiceover AI Gratis** (`video-engine/`, `app/src/app/api/studio/render/route.ts`, `app/src/app/api/renders/[filename]/route.ts`):
+  - Engine Remotion terisolasi (`1080×1920`, 30fps, H.264) dengan **Dynamic Kurzgesagt Flat-Vector Scenes** (7 template universal + 22 ikon vektor + adegan anomali kustom), subtitle karaoke, BGM marimba bebas hak cipta, dan voiceover Bahasa Indonesia gratis (`edge-tts`: `id-ID-ArdiNeural` / `id-ID-GadisNeural`).
+  - Streaming preview langsung di dashboard (HTTP Range 206) + tombol download `.mp4`.
 - **Bukti Screenshot Otomatis** (`app/src/lib/tools/browserAutomation.ts`, `app/src/app/api/evidence/[filename]/route.ts`):
   - Menggunakan `playwright-core` + Chrome/Edge/Brave lokal (auto-detect macOS, Windows, Linux).
 
@@ -30,6 +35,7 @@ Aplikasi **Kantor Virtual AI** berbasis **Next.js 16 (App Router + Turbopack) + 
 
 ### Prasyarat
 - **Node.js 20+** (teruji di Node `v22`) dan **npm**.
+- **Python 3** *(untuk voiceover gratis `edge-tts` pada fitur Code-to-Video Remotion)*.
 - Browser **Google Chrome / Microsoft Edge / Brave** terpasang *(opsional, untuk fitur bukti screenshot Playwright)*.
 
 ### Langkah 1 — Clone atau Pull Repo
@@ -37,13 +43,13 @@ Aplikasi **Kantor Virtual AI** berbasis **Next.js 16 (App Router + Turbopack) + 
 git clone https://github.com/jogels/myAgents.git
 cd myAgents
 ```
-*(Jika sudah pernah clone: cukup `git pull origin main`.)*
+*(Jika sudah pernah clone: cukup `git pull` pada branch aktif.)*
 
-### Langkah 2 — Install Dependencies
-**Penting:** seluruh aplikasi Next.js ada di subfolder `app/`.
+### Langkah 2 — Install Semua Dependencies (1 Perintah!)
+Perintah ini otomatis meng-install `app/`, `video-engine/` (Remotion), sekaligus membuat Python virtualenv `video-engine/.venv` + `edge-tts` (lintas macOS, Windows, dan Linux):
 ```bash
 cd app
-npm install
+npm run setup:all
 ```
 
 ### Langkah 3 — Siapkan File Environment (`app/.env.local`)

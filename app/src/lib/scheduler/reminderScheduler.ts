@@ -19,6 +19,7 @@ import {
   writeMayaStore,
 } from "@/lib/store/mayaStore";
 import { ProjectItem, readProjectStore } from "@/lib/store/projectStore";
+import { computeDailyChannelMatrix, readStudioStore } from "@/lib/store/studioStore";
 import { readTeamStore } from "@/lib/store/teamStore";
 
 const DATA_DIR = path.join(process.cwd(), "data");
@@ -211,14 +212,20 @@ export async function sendProactiveProjectCheckIn(params?: {
   error?: string;
 }> {
   const force = Boolean(params?.force);
-  const [tgStatus, waStatus, projectStore, mayaStore, teamStore] =
+  const [tgStatus, waStatus, projectStore, mayaStore, teamStore, studioStore] =
     await Promise.all([
       getTelegramStatus(true),
       Promise.resolve(getWhatsAppStatus()),
       readProjectStore(),
       readMayaStore(),
       readTeamStore(),
+      readStudioStore(),
     ]);
+  const studioMatrix = computeDailyChannelMatrix(studioStore);
+  const studioNeedsContent = studioStore.channels.filter(
+    (c) => studioMatrix[c.id]?.needsContentToday,
+  );
+  const studioInReview = studioStore.jobs.filter((j) => j.status === "review");
 
   if (!tgStatus.configured && !waStatus.configured) {
     return {
@@ -296,7 +303,11 @@ export async function sendProactiveProjectCheckIn(params?: {
               .join("\n")
           : "- Tidak ada task terbuka.";
 
-      const teamDigest = `Threads(Nadia): ${teamStore.stats.threads.postsPublished} post live, ${teamStore.stats.threads.leadsFound} prospek ditemukan.`;
+      const studioDigest =
+        studioStore.channels.length > 0
+          ? `Total ${studioStore.channels.length} akun Studio (${studioNeedsContent.length} akun belum capai target hari ini, ${studioInReview.length} video menunggu review Boss).`
+          : "Belum ada akun Studio Clipper/Animasi terdaftar.";
+      const teamDigest = `Threads(Nadia): ${teamStore.stats.threads.postsPublished} post live, ${teamStore.stats.threads.leadsFound} prospek ditemukan. ${studioDigest}`;
 
       const completion = await completeWithFreeRouter({
         messages: [

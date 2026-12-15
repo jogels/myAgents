@@ -28,6 +28,11 @@ import type {
 } from "@/lib/store/mayaStore";
 import type { ProjectItem } from "@/lib/store/projectStore";
 import type {
+  ChannelDailyMatrixItem,
+  ContentJob,
+  StudioChannel,
+} from "@/lib/store/studioStore";
+import type {
   SpecialistId,
   SpecialistStats,
   TeamStoreData,
@@ -122,6 +127,9 @@ export default function Home() {
   const [mayaReminders, setMayaReminders] = useState<MayaReminder[]>([]);
   const [mayaMemories, setMayaMemories] = useState<MayaMemory[]>([]);
   const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [studioChannels, setStudioChannels] = useState<StudioChannel[]>([]);
+  const [studioJobs, setStudioJobs] = useState<ContentJob[]>([]);
+  const [studioMatrix, setStudioMatrix] = useState<Record<string, ChannelDailyMatrixItem>>({});
   const [teamStats, setTeamStats] = useState<Partial<Record<SpecialistId, SpecialistStats>>>({});
   const [llmProviders, setLlmProviders] = useState<ProviderStatusInfo[]>([]);
   const [integrations, setIntegrations] = useState<AllIntegrationsStatus | null>(null);
@@ -165,9 +173,10 @@ export default function Home() {
 
   const refreshTeamAndProjects = useCallback(async () => {
     try {
-      const [teamRes, projRes] = await Promise.all([
+      const [teamRes, projRes, studioRes] = await Promise.all([
         fetch("/api/agents/team", { cache: "no-store" }),
         fetch("/api/projects", { cache: "no-store" }),
+        fetch("/api/studio", { cache: "no-store" }),
       ]);
       if (teamRes.ok) {
         const teamData = await teamRes.json();
@@ -181,12 +190,22 @@ export default function Home() {
           setProjects(projData.projects as ProjectItem[]);
         }
       }
+      if (studioRes.ok) {
+        const studioData = await studioRes.json();
+        if (studioData?.ok) {
+          setStudioChannels((studioData.channels ?? []) as StudioChannel[]);
+          setStudioJobs((studioData.jobs ?? []) as ContentJob[]);
+          setStudioMatrix(
+            (studioData.matrix ?? {}) as Record<string, ChannelDailyMatrixItem>,
+          );
+        }
+      }
     } catch {
       // Ignore transient refresh failure
     }
   }, [syncTeamStore]);
 
-  // Hydrate Hidayati, all 6 live Marketing specialists & Projects Hub on load
+  // Hydrate Hidayati, all 6 live Marketing specialists, Projects Hub & Studio on load
   useEffect(() => {
     let active = true;
 
@@ -194,8 +213,9 @@ export default function Home() {
       fetch("/api/agents/maya", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/agents/team", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/projects", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/studio", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
     ])
-      .then(([mayaData, teamData, projData]) => {
+      .then(([mayaData, teamData, projData, studioData]) => {
         if (!active) return;
         if (mayaData?.ok && mayaData.store) {
           syncMayaStore(
@@ -209,6 +229,13 @@ export default function Home() {
         }
         if (projData?.ok && Array.isArray(projData.projects)) {
           setProjects(projData.projects as ProjectItem[]);
+        }
+        if (studioData?.ok) {
+          setStudioChannels((studioData.channels ?? []) as StudioChannel[]);
+          setStudioJobs((studioData.jobs ?? []) as ContentJob[]);
+          setStudioMatrix(
+            (studioData.matrix ?? {}) as Record<string, ChannelDailyMatrixItem>,
+          );
         }
       })
       .catch(() => {
@@ -663,6 +690,9 @@ export default function Home() {
         mayaReminders={mayaReminders}
         mayaMemories={mayaMemories}
         projects={projects}
+        studioChannels={studioChannels}
+        studioJobs={studioJobs}
+        studioMatrix={studioMatrix}
         llmProviders={llmProviders}
         integrations={integrations}
         autoRoutine={autoRoutine}
@@ -674,6 +704,11 @@ export default function Home() {
         onProposalDecision={handleProposalDecision}
         onToggleMayaTask={handleToggleMayaTask}
         onProjectsChange={setProjects}
+        onStudioChange={(next) => {
+          setStudioChannels(next.channels);
+          setStudioJobs(next.jobs);
+          setStudioMatrix(next.matrix);
+        }}
         onIntegrationsUpdated={setIntegrations}
         onToggleAuto={() => setAutoRoutine((v) => !v)}
         onSelectCamera={setCameraPreset}

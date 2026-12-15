@@ -4,6 +4,10 @@ dist/
 .env
 .env.local
 app/data/
+video-engine/node_modules/
+video-engine/.venv/
+.cache/
+.remotion/
 *.log
 *.tsbuildinfo
 __pycache__/

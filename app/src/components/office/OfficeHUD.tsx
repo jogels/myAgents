@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { ProjectsDropdown } from "@/components/office/ProjectsDropdown";
+import { StudioControlTower } from "@/components/office/StudioControlTower";
 import type { AllIntegrationsStatus } from "@/lib/integrations/status";
 import type { ProviderStatusInfo } from "@/lib/llm/types";
 import type {
@@ -13,6 +14,11 @@ import type {
   TaskStatus,
 } from "@/lib/store/mayaStore";
 import type { ProjectItem } from "@/lib/store/projectStore";
+import type {
+  ChannelDailyMatrixItem,
+  ContentJob,
+  StudioChannel,
+} from "@/lib/store/studioStore";
 import {
   BriefingMetric,
   CAMERA_PRESETS,
@@ -83,6 +89,9 @@ type TopBarProps = {
   mayaReminders?: MayaReminder[];
   mayaMemories?: MayaMemory[];
   projects?: ProjectItem[];
+  studioChannels?: StudioChannel[];
+  studioJobs?: ContentJob[];
+  studioMatrix?: Record<string, ChannelDailyMatrixItem>;
   llmProviders?: ProviderStatusInfo[];
   integrations?: AllIntegrationsStatus | null;
   autoRoutine: boolean;
@@ -98,6 +107,11 @@ type TopBarProps = {
   ) => void;
   onToggleMayaTask?: (taskId: string, nextStatus: TaskStatus) => void;
   onProjectsChange?: (projects: ProjectItem[]) => void;
+  onStudioChange?: (next: {
+    channels: StudioChannel[];
+    jobs: ContentJob[];
+    matrix: Record<string, ChannelDailyMatrixItem>;
+  }) => void;
   onIntegrationsUpdated?: (next: AllIntegrationsStatus) => void;
   onToggleAuto: () => void;
   onSelectCamera: (preset: CameraPresetId) => void;
@@ -115,6 +129,9 @@ export function OfficeTopBar({
   mayaReminders = [],
   mayaMemories = [],
   projects = [],
+  studioChannels = [],
+  studioJobs = [],
+  studioMatrix = {},
   llmProviders = [],
   integrations = null,
   autoRoutine,
@@ -126,6 +143,7 @@ export function OfficeTopBar({
   onProposalDecision,
   onToggleMayaTask,
   onProjectsChange,
+  onStudioChange,
   onIntegrationsUpdated,
   onToggleAuto,
   onSelectCamera,
@@ -389,8 +407,16 @@ export function OfficeTopBar({
           )}
         </div>
 
-        {/* RIGHT: Projects Hub (+ icon) + Language + Team & Room Chat Dropdown Button */}
+        {/* RIGHT: Studio Control Tower + Projects Hub + Language + Team & Room Chat */}
         <div className="flex items-center gap-2">
+          <StudioControlTower
+            channels={studioChannels}
+            jobs={studioJobs}
+            matrix={studioMatrix}
+            language={language}
+            onStudioChange={(next) => onStudioChange?.(next)}
+          />
+
           <ProjectsDropdown
             projects={projects}
             language={language}
